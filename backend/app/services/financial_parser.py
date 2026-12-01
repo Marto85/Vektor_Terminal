@@ -582,9 +582,10 @@ def extract_quarterly_metrics(raw_facts: dict) -> list:
             q4_val = float(str(df_pivot.at[idx, q4_col]))
             
             if q4_val == 0.0 and fy_val != 0.0:
-                if cat == "Balance de Situación":
+                m_lbl = str(row.get("Métrica", ""))
+                if cat == "Balance de Situación" or "Acciones" in m_lbl or "BPA" in m_lbl:
                     df_pivot.at[idx, q4_col] = fy_val
-                elif sum(1 for v in (q1_val, q2_val, q3_val) if v != 0.0) >= 2:
+                elif q1_val != 0.0 and q2_val != 0.0 and q3_val != 0.0:
                     calc_q4 = fy_val - (q1_val + q2_val + q3_val)
                     df_pivot.at[idx, q4_col] = calc_q4
 

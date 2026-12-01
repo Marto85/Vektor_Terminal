@@ -1187,6 +1187,8 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
 
     current_price = float(market_snapshot.get("price") or 0.0)
     current_shares_mm = float(market_snapshot.get("shares_mm") or sec_fb.get("shares_out_mm") or 0.0)
+    if current_shares_mm <= 0.0 and info.get("marketCap") and current_price > 0.0:
+        current_shares_mm = round((float(info["marketCap"]) / 1_000_000.0) / current_price, 2)
     current_net_debt_mm = float(market_snapshot.get("net_debt_mm") or 0.0)
 
     current_mcap_mm = round(current_price * current_shares_mm, 2) if (current_price > 0 and current_shares_mm > 0) else None
@@ -1278,6 +1280,17 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
         }
 
     latest_y_sec = valid_years[-1] if valid_years else None
+    if current_shares_mm <= 0.0 and latest_y_sec:
+        sh_sec = get_m("Acciones en Circulación (Diluidas)", latest_y_sec) or get_m("Acciones en Circulación (Básicas)", latest_y_sec)
+        if sh_sec > 0.0:
+            current_shares_mm = round(float(sh_sec), 2)
+            current_mcap_mm = round(current_price * current_shares_mm, 2) if current_price > 0 else None
+    if current_net_debt_mm == 0.0 and latest_y_sec:
+        sec_debt = get_m("Deuda a corto plazo", latest_y_sec) + get_m("Deuda a largo plazo", latest_y_sec)
+        sec_cash = get_m("Efectivo y equivalentes", latest_y_sec) + get_m("Inversiones a corto plazo", latest_y_sec)
+        if sec_debt != 0.0 or sec_cash != 0.0:
+            current_net_debt_mm = round(sec_debt - sec_cash, 2)
+            current_ev_mm = round(current_mcap_mm + current_net_debt_mm, 2) if current_mcap_mm is not None else None
     rev_ltm = ((info.get("totalRevenue") or 0) * yf_fx_rate) / 1_000_000.0
     if rev_ltm <= 0 and latest_y_sec:
         rev_ltm = get_m("Ingresos Totales", latest_y_sec)
@@ -1327,10 +1340,11 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
 
     rev_growth = info.get("revenueGrowth")
     rev_ntm = rev_ltm * (1.0 + float(rev_growth)) if (rev_ltm > 0 and rev_growth is not None) else None
-    pe_ntm_raw = info.get("forwardPE")
+    pe_ntm_raw = info.get("forwardPE") or (estimates_data.get("consensus_summary") or {}).get("forward_pe")
     pe_ntm = round(float(pe_ntm_raw), 2) if pe_ntm_raw is not None else None
-    if pe_ntm is None and current_price > 0 and info.get("forwardEps"):
-        fwd_eps = float(info["forwardEps"])
+    fwd_eps_val = info.get("forwardEps") or (estimates_data.get("consensus_summary") or {}).get("forward_eps")
+    if pe_ntm is None and current_price > 0 and fwd_eps_val:
+        fwd_eps = float(fwd_eps_val)
         if fwd_eps != 0:
             pe_ntm = round(current_price / fwd_eps, 2)
 
@@ -1449,6 +1463,8 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
         if ttm_data.get("is_complete") and float(ttm_flows.get("Depreciación y Amortización") or 0.0) > 0
         else latest_sec_da
     )
+    if da_ltm_src <= 0.0 and ebitda_ltm > ebit_ltm > 0.0:
+        da_ltm_src = round(ebitda_ltm - ebit_ltm, 2)
     da_sales_pct = round((da_ltm_src / rev_base) * 100.0, 2) if rev_base > 0 else 8.0
 
     # V6: Múltiplo de salida basado en mediana histórica propia (no circular al EV de hoy)

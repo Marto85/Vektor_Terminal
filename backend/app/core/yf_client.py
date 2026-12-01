@@ -1028,9 +1028,29 @@ def get_cached_market_snapshot(ticker_symbol: str, db: Session) -> dict[str, Any
 
     ticker = yf.Ticker(ticker_upper)
     try:
-        info: dict[str, Any] = ticker.info or {}
+        info: dict[str, Any] = dict(ticker.info or {})
     except Exception:
         info = {}
+
+    # Respaldo con fast_info cuando Yahoo bloquea o devuelve parcial quoteSummary/info
+    try:
+        fi = ticker.fast_info
+        if not info.get("currentPrice") and getattr(fi, "last_price", None):
+            info["currentPrice"] = float(fi.last_price)
+        if not info.get("previousClose") and getattr(fi, "previous_close", None):
+            info["previousClose"] = float(fi.previous_close)
+        if not info.get("sharesOutstanding") and getattr(fi, "shares", None):
+            info["sharesOutstanding"] = float(fi.shares)
+        if not info.get("marketCap") and getattr(fi, "market_cap", None):
+            info["marketCap"] = float(fi.market_cap)
+        if not info.get("fiftyTwoWeekHigh") and getattr(fi, "year_high", None):
+            info["fiftyTwoWeekHigh"] = float(fi.year_high)
+        if not info.get("fiftyTwoWeekLow") and getattr(fi, "year_low", None):
+            info["fiftyTwoWeekLow"] = float(fi.year_low)
+        if not info.get("averageVolume") and getattr(fi, "three_month_average_volume", None):
+            info["averageVolume"] = float(fi.three_month_average_volume)
+    except Exception:
+        pass
 
     price = float(
         info.get("currentPrice")
@@ -1073,7 +1093,11 @@ def get_cached_market_snapshot(ticker_symbol: str, db: Session) -> dict[str, Any
         or "USD"
     ).upper()
     fx_rate = _resolve_fx_rate_to_trade_currency(info, sec_currency=sec_rep_curr)
-    market_1y_fallback = _extract_1y_market_fallbacks(ticker) if not info else {}
+    market_1y_fallback = (
+        _extract_1y_market_fallbacks(ticker)
+        if (not info or not info.get("fiftyTwoWeekHigh") or not info.get("averageVolume"))
+        else {}
+    )
     upcoming_events = _extract_upcoming_events(ticker, info)
 
     shares_raw = info.get("sharesOutstanding")
@@ -1209,6 +1233,19 @@ def get_cached_estimates_and_guidance(ticker_symbol: str, db: Session) -> dict[s
         except Exception:
             pass
 
+    forward_eps = _to_float(info.get("forwardEps"), 2)
+    if forward_eps is None and isinstance(eps_est, dict):
+        for col_k in ("+1y", "1y", "0y"):
+            col_d = eps_est.get(col_k)
+            if isinstance(col_d, dict) and col_d.get("avg") is not None:
+                forward_eps = _to_float(col_d.get("avg"), 2)
+                if forward_eps is not None:
+                    break
+    snap_price = float(snapshot.get("price") or 0.0)
+    forward_pe = _to_float(info.get("forwardPE"), 2)
+    if forward_pe is None and snap_price > 0 and forward_eps and forward_eps > 0:
+        forward_pe = round(snap_price / forward_eps, 2)
+
     sec_8k_filings = _fetch_sec_8k_item_202(cik_str)
 
     payload: dict[str, Any] = {
@@ -1220,9 +1257,9 @@ def get_cached_estimates_and_guidance(ticker_symbol: str, db: Session) -> dict[s
             "sic_description": sic_description or "",
         },
         "consensus_summary": {
-            "forward_eps": _to_float(info.get("forwardEps"), 2),
+            "forward_eps": forward_eps,
             "trailing_eps": _to_float(info.get("trailingEps"), 2),
-            "forward_pe": _to_float(info.get("forwardPE"), 2),
+            "forward_pe": forward_pe,
             "revenue_growth_yoy_pct": _to_pct(info.get("revenueGrowth"), 2),
             "earnings_growth_yoy_pct": _to_pct(info.get("earningsGrowth"), 2),
             "target_mean_price": target_mean,
