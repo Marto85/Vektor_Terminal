@@ -574,7 +574,9 @@ function analyzeElliottMode(candles, pivots, volInfo) {
   const effectiveLow = Math.min(lowPivot.price, lastPrice);
   const effectiveHigh = Math.max(highPivot.price, lastPrice);
   const diff = effectiveHigh - effectiveLow;
-  const cycleIsUp = highPivot.index > lowPivot.index;
+  const cycleIsUp = foundValidImpulse
+    ? wavePivots[1].price > wavePivots[0].price
+    : wavePivots[wavePivots.length - 1].price > wavePivots[0].price;
 
   const fib236 = fmtPx(cycleIsUp ? effectiveHigh - diff * 0.236 : effectiveLow + diff * 0.236);
   const fib382 = fmtPx(cycleIsUp ? effectiveHigh - diff * 0.382 : effectiveLow + diff * 0.382);

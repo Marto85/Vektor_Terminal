@@ -887,17 +887,19 @@ def detect_anomalies(
             if get_m("Ingresos Totales", y) > 0 and get_m("Beneficio Operativo", y) != 0.0
         ][-10:]
         if len(hist_10y_margins) >= 5:
-            # Si hubo un salto estructural por fusión/adquisición (>35% crecimiento anual y +4 pp de margen),
-            # acotar la mediana de R12 al régimen reciente para no revertir a márgenes pre-fusión (ej. Linde).
+            # Si hubo un salto estructural sostenido por fusión/adquisición (ej. Linde/Praxair):
+            # o bien salto de ingresos >=35%, o bien TODOS los últimos 4 años están >= old_med + 3.5 pp.
             if len(hist_10y_margins) >= 6:
                 old_med = float(median([v for _, v in hist_10y_margins[:-4]]))
-                recent_med = float(median([v for _, v in hist_10y_margins[-4:]]))
+                recent_4_vals = [v for _, v in hist_10y_margins[-4:]]
+                recent_med = float(median(recent_4_vals))
+                all_recent_elevated = all(v >= old_med + 3.5 for v in recent_4_vals)
                 has_ma_jump = any(
                     get_m("Ingresos Totales", valid_years[i - 1]) > 0
                     and (get_m("Ingresos Totales", valid_years[i]) / get_m("Ingresos Totales", valid_years[i - 1]) - 1.0) >= 0.35
                     for i in range(1, len(valid_years) - 1)
                 )
-                if has_ma_jump and (recent_med - old_med) >= 4.0:
+                if (has_ma_jump and (recent_med - old_med) >= 4.0) or (all_recent_elevated and (recent_med - old_med) >= 4.0):
                     hist_10y_margins = hist_10y_margins[-4:]
             med_10y_m = float(median([v for _, v in hist_10y_margins]))
             cyc_sectors = ("energy", "basic materials", "materials", "industrials", "semiconductor", "auto")

@@ -76,7 +76,7 @@ FINANCIAL_STATEMENTS = {
         "Ingresos diferidos corrientes": ["ContractWithCustomerLiabilityCurrent", "DeferredRevenueCurrent"],
         "Otros pasivos corrientes": ["OtherLiabilitiesCurrent"],
         "Total pasivo corriente": ["LiabilitiesCurrent", "CurrentLiabilities"],
-        "Deuda a largo plazo": ["LongTermDebtNoncurrent", "LongTermDebt", "NoncurrentBorrowings"],
+        "Deuda a largo plazo": ["LongTermDebtNoncurrent", "LongTermDebt", "LongTermDebtAndCapitalLeaseObligations", "NoncurrentBorrowings"],
         "Arrendamientos Operativos No Corrientes": ["OperatingLeaseLiabilityNoncurrent"],
         "Pasivos por Impuestos Diferidos": ["DeferredIncomeTaxLiabilitiesNet", "DeferredTaxLiabilities"],
         "Otros pasivos no corrientes": ["OtherLiabilitiesNoncurrent"],

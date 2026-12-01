@@ -1184,7 +1184,7 @@ export default function ValuationModelsTab({
                 </div>
 
                 {/* DUAL VALUATION: REPORTADO FRÍO VS ESCENARIO NORMALIZADO (BIS) */}
-                {(activeDcfEngine?.reported?.solvable || valData?.valuation_comparison?.has_material_diff) && (
+                {selectedModel === "dcf" && (activeDcfEngine?.reported?.solvable || valData?.valuation_comparison?.has_material_diff) && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
                     <div className="bg-white border border-amber-200 rounded-lg p-3 text-xs">
                       <span className="text-xs font-bold uppercase tracking-wide text-gray-500">
@@ -1233,7 +1233,7 @@ export default function ValuationModelsTab({
                 )}
 
                 {/* PUENTE ADITIVO POR AJUSTE */}
-                {activeDcfEngine?.bridge?.length > 0 && (
+                {selectedModel === "dcf" && activeDcfEngine?.bridge?.length > 0 && (
                   <div className="bg-white border border-amber-200 rounded-lg p-3 text-xs overflow-x-auto">
                     <p className="font-bold text-gray-800 mb-2">
                       Puente de Valuación (Reportado → Normalizado)

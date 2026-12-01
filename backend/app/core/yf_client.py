@@ -1017,9 +1017,12 @@ def get_cached_market_snapshot(ticker_symbol: str, db: Session) -> dict[str, Any
             cached_info = cached_payload.get("info")
             has_info = isinstance(cached_info, dict) and len(cached_info) > 0
             has_sec_fb = isinstance(cached_payload.get("sec_fundamentals"), dict) and len(cached_payload["sec_fundamentals"]) > 0
+            has_shares = float(cached_payload.get("shares_mm") or 0.0) > 0.0
+            has_mcap_info = isinstance(cached_info, dict) and bool(cached_info.get("marketCap"))
             if (
                 cached_price > 0
                 and (has_info or has_sec_fb)
+                and (has_shares or has_mcap_info)
                 and (now - updated_at) < MARKET_CACHE_TTL
                 and "fx_rate" in cached_payload
                 and has_valid_cf
