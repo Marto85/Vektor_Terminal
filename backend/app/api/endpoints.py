@@ -962,13 +962,14 @@ def get_company_history(
                 ref = prev_c if (prev_c is not None and prev_c != 0) else o
                 chg_pct = round((chg / ref) * 100, 2) if ref != 0 else 0.0
 
+            dec_p = 4 if (abs(c) > 0 and abs(c) < 10.0) else 2
             prev_vals[metric_name] = c
             series_by_metric[metric_name].append({
                 "time": time_val,
-                "open": round(o, 2),
-                "high": round(h, 2),
-                "low": round(l, 2),
-                "close": round(c, 2),
+                "open": round(o, dec_p),
+                "high": round(h, dec_p),
+                "low": round(l, dec_p),
+                "close": round(c, dec_p),
                 "volume": v,
                 "change": chg,
                 "changePct": chg_pct,

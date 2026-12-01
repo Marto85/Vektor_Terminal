@@ -53,6 +53,7 @@ const INTERVALS = [
   { id: '1h', label: '1h' },
   { id: '1d', label: '1D' },
   { id: '1wk', label: '1 Sem' },
+  { id: '1mo', label: '1 Mes' },
 ];
 
 const CHART_METRICS = [
@@ -323,10 +324,21 @@ export default function StockChart({ ticker, companyName, livePrice = null }) {
     };
   }, [ticker, timeframe, interval]);
 
-  const activeCandles = useMemo(
-    () => historyData?.seriesByMetric?.[selectedMetric] || [],
-    [historyData, selectedMetric]
-  );
+  const activeCandles = useMemo(() => {
+    const raw = historyData?.seriesByMetric?.[selectedMetric] || [];
+    if (selectedMetric !== 'Price' || !raw.length) return raw;
+    const lp = Number(livePrice);
+    if (!Number.isFinite(lp) || lp <= 0) return raw;
+    const updated = raw.slice();
+    const last = updated[updated.length - 1];
+    updated[updated.length - 1] = {
+      ...last,
+      close: lp,
+      high: Math.max(Number(last.high || lp), lp),
+      low: Math.min(Number(last.low || lp), lp),
+    };
+    return updated;
+  }, [historyData, selectedMetric, livePrice]);
 
   const isIntraday = Boolean(historyData?.isIntraday || interval === '15m' || interval === '1h');
 
@@ -597,6 +609,12 @@ export default function StockChart({ ticker, companyName, livePrice = null }) {
 
       subChartInstanceRef.current = subChart;
 
+      const alignToCandles = (seriesData) => {
+        if (!seriesData?.length) return [];
+        const byTime = new Map(seriesData.map((d) => [d.time, d]));
+        return activeCandles.map((c) => byTime.get(c.time) || { time: c.time });
+      };
+
       if (resolvedOscillator === 'rsi' && computedIndicators.rsi?.length) {
         const rsiLine = addCompatibleSeries(subChart, 'line', {
           color: '#7c3aed',
@@ -604,7 +622,7 @@ export default function StockChart({ ticker, companyName, livePrice = null }) {
           lastValueVisible: true,
           priceLineVisible: false,
         });
-        rsiLine.setData(computedIndicators.rsi);
+        rsiLine.setData(alignToCandles(computedIndicators.rsi));
         rsiLine.createPriceLine({ price: 70, color: '#ef4444', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: '' });
         rsiLine.createPriceLine({ price: 30, color: '#10b981', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: '' });
       } else if (resolvedOscillator === 'macd' && computedIndicators.macd?.macdLine?.length) {
@@ -612,7 +630,7 @@ export default function StockChart({ ticker, companyName, livePrice = null }) {
           lastValueVisible: false,
           priceLineVisible: false,
         });
-        histSeries.setData(computedIndicators.macd.histogram);
+        histSeries.setData(alignToCandles(computedIndicators.macd.histogram));
 
         const mLine = addCompatibleSeries(subChart, 'line', {
           color: '#0284c7',
@@ -620,7 +638,7 @@ export default function StockChart({ ticker, companyName, livePrice = null }) {
           lastValueVisible: false,
           priceLineVisible: false,
         });
-        mLine.setData(computedIndicators.macd.macdLine);
+        mLine.setData(alignToCandles(computedIndicators.macd.macdLine));
 
         const sLine = addCompatibleSeries(subChart, 'line', {
           color: '#f97316',
@@ -628,7 +646,7 @@ export default function StockChart({ ticker, companyName, livePrice = null }) {
           lastValueVisible: false,
           priceLineVisible: false,
         });
-        sLine.setData(computedIndicators.macd.signalLine);
+        sLine.setData(alignToCandles(computedIndicators.macd.signalLine));
       } else if (resolvedOscillator === 'atr' && computedIndicators.atr?.length) {
         const atrLine = addCompatibleSeries(subChart, 'line', {
           color: '#d97706',
@@ -636,7 +654,7 @@ export default function StockChart({ ticker, companyName, livePrice = null }) {
           lastValueVisible: true,
           priceLineVisible: false,
         });
-        atrLine.setData(computedIndicators.atr);
+        atrLine.setData(alignToCandles(computedIndicators.atr));
       }
 
       subChart.timeScale().fitContent();

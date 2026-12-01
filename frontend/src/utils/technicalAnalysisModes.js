@@ -28,19 +28,36 @@ export function findSwingPivots(candles, lookback = 5) {
   const pivots = [];
   if (!Array.isArray(candles) || candles.length < lookback * 2 + 1) return pivots;
 
+  // Estimar ATR(14) para filtrar micro-ruido lateral
+  let atrSum = 0;
+  const atrWin = Math.min(14, candles.length - 1);
+  for (let k = candles.length - atrWin; k < candles.length; k++) {
+    const tr = Math.max(
+      candles[k].high - candles[k].low,
+      Math.abs(candles[k].high - candles[k - 1].close),
+      Math.abs(candles[k].low - candles[k - 1].close)
+    );
+    atrSum += tr;
+  }
+  const atrApprox = atrWin > 0 ? atrSum / atrWin : 0;
+
   for (let i = lookback; i < candles.length - lookback; i++) {
     const curr = candles[i];
     let isHigh = true;
     let isLow = true;
+    let hasLowerNeighbor = false;
+    let hasHigherNeighbor = false;
 
     for (let j = i - lookback; j <= i + lookback; j++) {
       if (j === i) continue;
-      if (candles[j].high >= curr.high) isHigh = false;
-      if (candles[j].low <= curr.low) isLow = false;
+      if (candles[j].high > curr.high) isHigh = false;
+      else if (candles[j].high < curr.high) hasLowerNeighbor = true;
+      if (candles[j].low < curr.low) isLow = false;
+      else if (candles[j].low > curr.low) hasHigherNeighbor = true;
       if (!isHigh && !isLow) break;
     }
 
-    if (isHigh) {
+    if (isHigh && hasLowerNeighbor) {
       pivots.push({
         index: i,
         time: curr.time,
@@ -48,13 +65,52 @@ export function findSwingPivots(candles, lookback = 5) {
         volume: curr.volume || 0,
         type: 'high',
       });
-    } else if (isLow) {
+    }
+    if (isLow && hasHigherNeighbor) {
       pivots.push({
         index: i,
         time: curr.time,
         price: curr.low,
         volume: curr.volume || 0,
         type: 'low',
+      });
+    }
+  }
+
+  // Pivote provisional en las últimas `lookback` velas para no perder giros recientes (ej. pisos/techos en V)
+  const tailStart = Math.max(lookback, candles.length - lookback);
+  let tailHighIdx = tailStart;
+  let tailLowIdx = tailStart;
+  for (let i = tailStart; i < candles.length; i++) {
+    if (candles[i].high > candles[tailHighIdx].high) tailHighIdx = i;
+    if (candles[i].low < candles[tailLowIdx].low) tailLowIdx = i;
+  }
+  const lastConfirmed = pivots[pivots.length - 1];
+  const minMove = Math.max(atrApprox * 0.75, candles[candles.length - 1].close * 0.012);
+  if (lastConfirmed) {
+    if (
+      lastConfirmed.type === 'high' &&
+      candles[tailLowIdx].low <= lastConfirmed.price - minMove
+    ) {
+      pivots.push({
+        index: tailLowIdx,
+        time: candles[tailLowIdx].time,
+        price: candles[tailLowIdx].low,
+        volume: candles[tailLowIdx].volume || 0,
+        type: 'low',
+        provisional: true,
+      });
+    } else if (
+      lastConfirmed.type === 'low' &&
+      candles[tailHighIdx].high >= lastConfirmed.price + minMove
+    ) {
+      pivots.push({
+        index: tailHighIdx,
+        time: candles[tailHighIdx].time,
+        price: candles[tailHighIdx].high,
+        volume: candles[tailHighIdx].volume || 0,
+        type: 'high',
+        provisional: true,
       });
     }
   }
@@ -307,12 +363,12 @@ function analyzeChartismMode(candles, pivots, volInfo) {
   clusters.sort((a, b) => b.touches - a.touches);
 
   const resistances = clusters
-    .filter((c) => c.level > lastPrice * 1.005)
+    .filter((c) => c.level > lastPrice)
     .sort((a, b) => a.level - b.level)
     .slice(0, 2);
 
   const supports = clusters
-    .filter((c) => c.level <= lastPrice * 1.005)
+    .filter((c) => c.level <= lastPrice)
     .sort((a, b) => b.level - a.level)
     .slice(0, 2);
 
@@ -321,17 +377,36 @@ function analyzeChartismMode(candles, pivots, volInfo) {
   const distResPct =
     nearRes && lastPrice > 0 ? (((nearRes.level - lastPrice) / lastPrice) * 100).toFixed(1) : null;
 
-  // Detección de figuras chartistas sobre los últimos pivotes (Doble Techo/Piso y Triángulos)
-  const recentHighs = pivots.filter((p) => p.type === 'high').slice(-2);
-  const recentLows = pivots.filter((p) => p.type === 'low').slice(-2);
+  // Detección de figuras chartistas sobre los últimos pivotes (HCH/HCHi, Doble Techo/Piso y Triángulos)
+  const last3Highs = pivots.filter((p) => p.type === 'high').slice(-3);
+  const last3Lows = pivots.filter((p) => p.type === 'low').slice(-3);
+  const recentHighs = last3Highs.slice(-2);
+  const recentLows = last3Lows.slice(-2);
   let patternNote = '';
 
-  if (recentHighs.length === 2 && recentLows.length === 2) {
+  if (last3Highs.length === 3) {
+    const [ls, head, rs] = last3Highs;
+    const shoulderDiff = Math.abs(ls.price - rs.price) / Math.max(ls.price, 0.01);
+    if (head.price > ls.price * 1.015 && head.price > rs.price * 1.015 && shoulderDiff <= 0.06) {
+      patternNote = ` Figura detectada: posible Hombro-Cabeza-Hombro (HCH) bajista con cabeza en $${head.price.toFixed(2)}.`;
+    }
+  }
+  if (!patternNote && last3Lows.length === 3) {
+    const [ls, head, rs] = last3Lows;
+    const shoulderDiff = Math.abs(ls.price - rs.price) / Math.max(ls.price, 0.01);
+    if (head.price < ls.price * 0.985 && head.price < rs.price * 0.985 && shoulderDiff <= 0.06) {
+      patternNote = ` Figura detectada: posible Hombro-Cabeza-Hombro Invertido (HCHi) alcista con cabeza en $${head.price.toFixed(2)}.`;
+    }
+  }
+
+  if (!patternNote && recentHighs.length === 2 && recentLows.length === 2) {
     const hDiffPct = Math.abs(recentHighs[1].price - recentHighs[0].price) / recentHighs[0].price;
     const lDiffPct = Math.abs(recentLows[1].price - recentLows[0].price) / recentLows[0].price;
+    const lowerVol2ndPeak =
+      recentHighs[0].volume > 0 && recentHighs[1].volume > 0 && recentHighs[1].volume < recentHighs[0].volume;
 
     if (hDiffPct <= 0.015 && lastPrice < recentHighs[1].price * 0.98) {
-      patternNote = ` Figura detectada: posible Doble Techo en $${recentHighs[1].price.toFixed(2)} (segundo máximo con menor convicción).`;
+      patternNote = ` Figura detectada: posible Doble Techo en $${recentHighs[1].price.toFixed(2)}${lowerVol2ndPeak ? ' (segundo máximo con menor volumen)' : ''}.`;
     } else if (lDiffPct <= 0.015 && lastPrice > recentLows[1].price * 1.02) {
       patternNote = ` Figura detectada: posible Doble Piso en $${recentLows[1].price.toFixed(2)}.`;
     } else if (recentHighs[1].price < recentHighs[0].price && recentLows[1].price > recentLows[0].price) {
@@ -391,11 +466,12 @@ function analyzeChartismMode(candles, pivots, volInfo) {
     ? `${targetNote}Invalidación si cierra debajo del soporte S1 ($${nearSup.level.toFixed(2)}) con volumen.`
     : `${targetNote}Invalidación si perfora $${min30.toFixed(2)}.`;
 
+  const fmtTouches = (n) => `${n} ${n === 1 ? 'toque' : 'toques'}`;
   const resText = resistances.length
-    ? resistances.map((r) => `$${r.level.toFixed(2)} (${r.touches} toques)`).join(' y ')
+    ? resistances.map((r) => `$${r.level.toFixed(2)} (${fmtTouches(r.touches)})`).join(' y ')
     : 'zona libre de máximos previos';
   const supText = supports.length
-    ? supports.map((s) => `$${s.level.toFixed(2)} (${s.touches} toques)`).join(' y ')
+    ? supports.map((s) => `$${s.level.toFixed(2)} (${fmtTouches(s.touches)})`).join(' y ')
     : 'zona sin pisos cercanos';
 
   return {
@@ -419,8 +495,10 @@ function analyzeChartismMode(candles, pivots, volInfo) {
  * 3. ENFOQUE: Ondas de Elliott + Retrocesos de Fibonacci (Con validación estructural y volumen por tramo)
  */
 function analyzeElliottMode(candles, pivots, volInfo) {
-  const recentPivots = pivots.slice(-6);
+  const recentPivots = pivots.slice(-14);
   const lastPrice = candles[candles.length - 1].close;
+  const pxDec = lastPrice < 5 ? 4 : 2;
+  const fmtPx = (v) => Number(v.toFixed(pxDec));
 
   if (recentPivots.length < 4) {
     return {
@@ -439,40 +517,31 @@ function analyzeElliottMode(candles, pivots, volInfo) {
     };
   }
 
+  // Buscar el conteo de impulso 0-1-2-3-4-5 más reciente y válido dentro de los últimos 14 pivotes
   let wavePivots = recentPivots.length >= 6 ? recentPivots.slice(-6) : recentPivots.slice(-4);
-  let structuralRuleNote;
+  let structuralRuleNote = 'Estructura correctiva A-B-C en curso.';
   let volumeWaveNote = volInfo.summary;
+  let foundValidImpulse = false;
 
-  if (wavePivots.length === 6) {
-    const isBullImpulse = wavePivots[1].price > wavePivots[0].price;
-    const w1 = Math.abs(wavePivots[1].price - wavePivots[0].price);
-    const w3 = Math.abs(wavePivots[3].price - wavePivots[2].price);
-    const w5 = Math.abs(wavePivots[5].price - wavePivots[4].price);
+  for (let start = recentPivots.length - 6; start >= 0; start -= 1) {
+    const cand = recentPivots.slice(start, start + 6);
+    const isBullImpulse = cand[1].price > cand[0].price;
+    const w1 = Math.abs(cand[1].price - cand[0].price);
+    const w3 = Math.abs(cand[3].price - cand[2].price);
+    const w5 = Math.abs(cand[5].price - cand[4].price);
 
-    // Regla 1: Onda 2 nunca retrocede más del 100% de Onda 1
-    const w2Valid = isBullImpulse
-      ? wavePivots[2].price > wavePivots[0].price
-      : wavePivots[2].price < wavePivots[0].price;
-
-    // Regla 2: Onda 3 nunca es la más corta (y debe superar el extremo de Onda 1)
-    const w3Extends = isBullImpulse
-      ? wavePivots[3].price > wavePivots[1].price
-      : wavePivots[3].price < wavePivots[1].price;
+    const w2Valid = isBullImpulse ? cand[2].price > cand[0].price : cand[2].price < cand[0].price;
+    const w3Extends = isBullImpulse ? cand[3].price > cand[1].price : cand[3].price < cand[1].price;
     const w3NotShortest = w3Extends && !(w3 < w1 && w3 < w5);
+    const w4NoOverlap = isBullImpulse ? cand[4].price > cand[1].price : cand[4].price < cand[1].price;
 
-    // Regla 3: Onda 4 no solapa territorio de Onda 1
-    const w4NoOverlap = isBullImpulse
-      ? wavePivots[4].price > wavePivots[1].price
-      : wavePivots[4].price < wavePivots[1].price;
-
-    const isValidImpulse = w2Valid && w3NotShortest && w4NoOverlap;
-
-    if (isValidImpulse) {
+    if (w2Valid && w3NotShortest && w4NoOverlap) {
+      wavePivots = cand;
+      foundValidImpulse = true;
       structuralRuleNote = `Impulso ${isBullImpulse ? 'alcista' : 'bajista'} de 5 ondas (1-2-3-4-5) VÁLIDO: cumple las 3 reglas cardinales de Elliott (Onda 2 no perfora origen, Onda 3 supera Onda 1 y no es la más corta, y Onda 4 no invade Onda 1).`;
 
-      // Comparar volumen PROMEDIO de todo el tramo de Onda 3 vs todo el tramo de Onda 5
-      const sliceW3 = candles.slice(wavePivots[2].index, wavePivots[3].index + 1);
-      const sliceW5 = candles.slice(wavePivots[4].index, wavePivots[5].index + 1);
+      const sliceW3 = candles.slice(cand[2].index, cand[3].index + 1);
+      const sliceW5 = candles.slice(cand[4].index, cand[5].index + 1);
       const avgVolW3 = sliceW3.length
         ? sliceW3.reduce((acc, c) => acc + (c.volume || 0), 0) / sliceW3.length
         : 0;
@@ -486,37 +555,38 @@ function analyzeElliottMode(candles, pivots, volInfo) {
             ? `Firma ortodoxa de volumen en Elliott: el volumen promedio de Onda 5 (${Math.round(avgVolW5).toLocaleString('es-AR')}) es menor al de Onda 3 (${Math.round(avgVolW3).toLocaleString('es-AR')}), señalando agotamiento de impulso y alta probabilidad de corrección A-B-C. ${volInfo.summary}`
             : `Expansión sostenida de volumen en Onda 5 respecto a Onda 3: momentum extendido. ${volInfo.summary}`;
       }
-    } else {
-      // Si no cumple las reglas de impulso, degrada honestamente a corrección A-B-C sobre los últimos 4 pivotes
-      wavePivots = recentPivots.slice(-4);
-      structuralRuleNote =
-        'Los últimos 6 pivotes no cumplen las reglas de impulso de 5 ondas (hay solapamiento o fallo de extensión); se reclasifica como tramo correctivo/zigzag A-B-C.';
+      break;
     }
-  } else {
-    structuralRuleNote = 'Estructura correctiva A-B-C en curso.';
   }
 
-  const labels = wavePivots.length === 6 ? ['0', '1', '2', '3', '4', '5'] : (wavePivots[1].price > wavePivots[0].price ? ['0', 'W', 'X', 'Y'] : ['0', 'A', 'B', 'C']);
+  if (!foundValidImpulse && recentPivots.length >= 6) {
+    wavePivots = recentPivots.slice(-4);
+    structuralRuleNote =
+      'Los pivotes recientes no cumplen las reglas de impulso de 5 ondas (hay solapamiento o fallo de extensión); se clasifica como tramo correctivo A-B-C.';
+  }
 
-  // Retrocesos de Fibonacci respetando la dirección del ciclo (alcista: retrocede desde techo; bajista: rebota desde piso)
-  const lowPivot = wavePivots.reduce((min, p) => (p.price < min.price ? p : min), wavePivots[0]);
-  const highPivot = wavePivots.reduce((max, p) => (p.price > max.price ? p : max), wavePivots[0]);
-  const diff = highPivot.price - lowPivot.price;
+  const labels = wavePivots.length === 6 ? ['0', '1', '2', '3', '4', '5'] : ['0', 'A', 'B', 'C'];
+
+  // Anclar Fibonacci en el swing vigente completo (último tramo mayor que contiene o enmarca al precio actual)
+  const anchorPool = recentPivots.slice(-6);
+  const lowPivot = anchorPool.reduce((min, p) => (p.price < min.price ? p : min), anchorPool[0]);
+  const highPivot = anchorPool.reduce((max, p) => (p.price > max.price ? p : max), anchorPool[0]);
+  const effectiveLow = Math.min(lowPivot.price, lastPrice);
+  const effectiveHigh = Math.max(highPivot.price, lastPrice);
+  const diff = effectiveHigh - effectiveLow;
   const cycleIsUp = highPivot.index > lowPivot.index;
 
-  const fib382 = Number(
-    (cycleIsUp ? highPivot.price - diff * 0.382 : lowPivot.price + diff * 0.382).toFixed(2)
-  );
-  const fib500 = Number(
-    (cycleIsUp ? highPivot.price - diff * 0.5 : lowPivot.price + diff * 0.5).toFixed(2)
-  );
-  const fib618 = Number(
-    (cycleIsUp ? highPivot.price - diff * 0.618 : lowPivot.price + diff * 0.618).toFixed(2)
-  );
+  const fib236 = fmtPx(cycleIsUp ? effectiveHigh - diff * 0.236 : effectiveLow + diff * 0.236);
+  const fib382 = fmtPx(cycleIsUp ? effectiveHigh - diff * 0.382 : effectiveLow + diff * 0.382);
+  const fib500 = fmtPx(cycleIsUp ? effectiveHigh - diff * 0.5 : effectiveLow + diff * 0.5);
+  const fib618 = fmtPx(cycleIsUp ? effectiveHigh - diff * 0.618 : effectiveLow + diff * 0.618);
+  const fib786 = fmtPx(cycleIsUp ? effectiveHigh - diff * 0.786 : effectiveLow + diff * 0.786);
+  const ext1272 = fmtPx(cycleIsUp ? effectiveLow + diff * 1.272 : effectiveHigh - diff * 1.272);
+  const ext1618 = fmtPx(cycleIsUp ? effectiveLow + diff * 1.618 : effectiveHigh - diff * 1.618);
 
   const waveLine = wavePivots.map((p) => ({
     time: p.time,
-    value: Number(p.price.toFixed(2)),
+    value: fmtPx(p.price),
   }));
 
   const markers = wavePivots.map((p, idx) => ({
@@ -528,8 +598,11 @@ function analyzeElliottMode(candles, pivots, volInfo) {
   }));
 
   const fibDirectionText = cycleIsUp
-    ? 'retrocesos bajistas desde el techo del impulso'
+    ? 'retrocesos bajistas desde el techo del swing'
     : 'retrocesos alcistas (rebotes) desde el piso de la caída';
+
+  const brokenGolden =
+    (cycleIsUp && lastPrice < fib618) || (!cycleIsUp && lastPrice > fib618);
 
   return {
     mode: 'elliott',
@@ -539,17 +612,23 @@ function analyzeElliottMode(candles, pivots, volInfo) {
       { id: 'elliott-wave', data: waveLine, color: '#7c3aed', lineWidth: 2, lineStyle: 0 },
     ],
     priceLines: [
+      { price: fib236, color: '#94a3b8', lineStyle: 2, title: 'Fib 23.6%' },
       { price: fib382, color: '#0891b2', lineStyle: 2, title: 'Fib 38.2%' },
       { price: fib500, color: '#f59e0b', lineStyle: 2, title: 'Fib 50.0%' },
       { price: fib618, color: '#dc2626', lineStyle: 2, title: 'Fib 61.8%' },
+      { price: fib786, color: '#991b1b', lineStyle: 2, title: 'Fib 78.6%' },
+      { price: ext1272, color: '#059669', lineStyle: 2, title: 'Ext 127.2%' },
+      { price: ext1618, color: '#047857', lineStyle: 2, title: 'Ext 161.8%' },
     ],
     markers,
     explanation: {
       methodology:
-        'Validación estricta de reglas cardinales de Elliott (no-perforación de Onda 2, extensión de Onda 3 y no-solapamiento de Onda 4) + retrocesos direccionales de Fibonacci.',
-      drawnElements: `Poligonal (${labels.join('-')}) en violeta y ${fibDirectionText} en $${fib382} (38.2%), $${fib500} (50.0%) y $${fib618} (61.8%). Precio actual: $${lastPrice.toFixed(2)}.`,
+        'Validación estricta de reglas cardinales de Elliott (no-perforación de Onda 2, extensión de Onda 3 y no-solapamiento de Onda 4) + retrocesos y extensiones de Fibonacci sobre el swing vigente.',
+      drawnElements: `Poligonal (${labels.join('-')}) en violeta y ${fibDirectionText}: $${fib236} (23.6%), $${fib382} (38.2%), $${fib500} (50.0%), $${fib618} (61.8%), $${fib786} (78.6%) y extensiones $${ext1272} (127.2%) / $${ext1618} (161.8%). Precio actual: $${lastPrice.toFixed(pxDec)}.`,
       volumeValidation: volumeWaveNote,
-      invalidation: (cycleIsUp && lastPrice < fib618) ? `Nivel áureo Fib 61.8% (${fib618}) ya perforado (retroceso profundo); soporte estructural final en origen (${labels[0]}) ${wavePivots[0].price.toFixed(2)}.` : `Quiebre del nivel áureo Fib 61.8% (${fib618}) o del origen (${labels[0]}) en ${wavePivots[0].price.toFixed(2)}.`,
+      invalidation: brokenGolden
+        ? `Nivel áureo Fib 61.8% (${fib618}) ya superado; referencia estructural final en origen (${labels[0]}) ${wavePivots[0].price.toFixed(pxDec)}.`
+        : `Quiebre del nivel áureo Fib 61.8% (${fib618}) o del origen (${labels[0]}) en ${wavePivots[0].price.toFixed(pxDec)}.`,
     },
   };
 }
@@ -573,25 +652,28 @@ function analyzeMomentumMode(candles, pivots, volInfo) {
   const highs = pivots.filter((p) => p.type === 'high').slice(-2);
   const lows = pivots.filter((p) => p.type === 'low').slice(-2);
 
-  let divergenceText = 'Sin divergencias válidas en zonas extremas de RSI.';
+  const divNotes = [];
+  let hasBearDiv = false;
   if (highs.length === 2) {
     const r1 = rsiMap.get(highs[0].time);
     const r2 = rsiMap.get(highs[1].time);
-    // Exigir que el primer pico haya estado en zona de sobrecompra o fuerza alta (RSI >= 60)
     if (r1 !== undefined && r2 !== undefined && r1 >= 60 && highs[1].price > highs[0].price && r2 < r1 - 2) {
+      hasBearDiv = true;
       const obvConfirms = !volInfo.obvSlopeUp;
-      divergenceText = `DIVERGENCIA BAJISTA detectada: precio marcó máximo mayor ($${highs[1].price.toFixed(2)} vs $${highs[0].price.toFixed(2)}) con RSI debilitándose (${r2.toFixed(1)} vs ${r1.toFixed(1)})${obvConfirms ? ' y OBV confirmando pérdida de flujo comprador.' : ' (aún sin confirmación plena de OBV).'}`;
+      divNotes.push(`DIVERGENCIA BAJISTA detectada: precio marcó máximo mayor ($${highs[1].price.toFixed(2)} vs $${highs[0].price.toFixed(2)}) con RSI debilitándose (${r2.toFixed(1)} vs ${r1.toFixed(1)})${obvConfirms ? ' y OBV confirmando pérdida de flujo comprador.' : ' (aún sin confirmación plena de OBV).'}`);
     }
   }
   if (lows.length === 2) {
     const r1 = rsiMap.get(lows[0].time);
     const r2 = rsiMap.get(lows[1].time);
-    // Exigir que el primer piso haya estado en zona de sobreventa o debilidad (RSI <= 40)
     if (r1 !== undefined && r2 !== undefined && r1 <= 40 && lows[1].price < lows[0].price && r2 > r1 + 2) {
       const obvConfirms = volInfo.obvSlopeUp;
-      divergenceText = `DIVERGENCIA ALCISTA detectada: precio marcó mínimo menor ($${lows[1].price.toFixed(2)} vs $${lows[0].price.toFixed(2)}) con RSI creciente (${r2.toFixed(1)} vs ${r1.toFixed(1)})${obvConfirms ? ' y OBV confirmando acumulación.' : ' (pendiente de confirmación de volumen).'}`;
+      divNotes.push(`DIVERGENCIA ALCISTA detectada: precio marcó mínimo menor ($${lows[1].price.toFixed(2)} vs $${lows[0].price.toFixed(2)}) con RSI creciente (${r2.toFixed(1)} vs ${r1.toFixed(1)})${obvConfirms ? ' y OBV confirmando acumulación.' : ' (pendiente de confirmación de volumen).'}`);
     }
   }
+  const divergenceText = divNotes.length
+    ? divNotes.join(' ')
+    : 'Sin divergencias válidas en zonas extremas de RSI.';
 
   let squeezeNote = '';
   if (bb.upper.length >= 20) {
@@ -607,11 +689,16 @@ function analyzeMomentumMode(candles, pivots, volInfo) {
     }
   }
 
-  const stopLong = lastAtr ? Number((lastPrice - 2 * lastAtr).toFixed(2)) : null;
-  const targetLong = lastAtr ? Number((lastPrice + 3 * lastAtr).toFixed(2)) : null;
+  const isBearBias = hasBearDiv && divNotes.length === 1;
+  const stopPrice = lastAtr
+    ? Number((isBearBias ? lastPrice + 2 * lastAtr : lastPrice - 2 * lastAtr).toFixed(2))
+    : null;
+  const targetPrice = lastAtr
+    ? Number((isBearBias ? lastPrice - 3 * lastAtr : lastPrice + 3 * lastAtr).toFixed(2))
+    : null;
 
-  const atrNote = stopLong
-    ? `Stop técnico sugerido en $${stopLong} (-2x ATR) y Objetivo en $${targetLong} (+3x ATR, ratio riesgo/beneficio 1:1.5).`
+  const atrNote = stopPrice
+    ? `Stop técnico ${isBearBias ? 'bajista (+2x ATR)' : 'sugerido (-2x ATR)'} en $${stopPrice} y Objetivo en $${targetPrice} (${isBearBias ? '-3x' : '+3x'} ATR, ratio riesgo/beneficio 1:1.5).`
     : '';
 
   return {
@@ -620,11 +707,11 @@ function analyzeMomentumMode(candles, pivots, volInfo) {
     verdict: `${divergenceText}${squeezeNote}`,
     overlays: [],
     priceLines: [
-      ...(stopLong
-        ? [{ price: stopLong, color: '#ef4444', lineStyle: 2, title: 'Stop 2x ATR' }]
+      ...(stopPrice
+        ? [{ price: stopPrice, color: '#ef4444', lineStyle: 2, title: 'Stop 2x ATR' }]
         : []),
-      ...(targetLong
-        ? [{ price: targetLong, color: '#10b981', lineStyle: 2, title: 'Objetivo 3x ATR' }]
+      ...(targetPrice
+        ? [{ price: targetPrice, color: '#10b981', lineStyle: 2, title: 'Objetivo 3x ATR' }]
         : []),
     ],
     markers: [],
@@ -633,8 +720,8 @@ function analyzeMomentumMode(candles, pivots, volInfo) {
         'Auditoría de divergencias en zonas extremas de RSI (≥60 / ≤40) cruzadas con flujo OBV, cruce MACD (12/26/9), Bollinger Squeeze y dimensionamiento por ATR (14).',
       drawnElements: `RSI en ${lastRsi !== null ? lastRsi.toFixed(1) : '-'}, MACD en ${lastMacd !== null ? lastMacd.toFixed(2) : '-'} (Señal: ${lastSig !== null ? lastSig.toFixed(2) : '-'}). ${atrNote}`,
       volumeValidation: `${volInfo.summary} ${divergenceText}`,
-      invalidation: stopLong
-        ? `Ejecución del stop dinámico de volatilidad en $${stopLong}.`
+      invalidation: stopPrice
+        ? `Ejecución del stop dinámico de volatilidad en $${stopPrice}.`
         : 'Pérdida del mínimo de pivote previo.',
     },
   };
