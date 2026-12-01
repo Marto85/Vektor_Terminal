@@ -258,6 +258,8 @@ export default function ValuationModelsTab({
 
     if (routing === "financial") {
       setSelectedModel("excess_return");
+    } else if (routing === "reit") {
+      setSelectedModel(divRate > 0 ? "ddm" : "multiples");
     } else {
       setSelectedModel("dcf");
     }
@@ -596,8 +598,9 @@ export default function ValuationModelsTab({
     const ke = bankKe / 100;
     const payout = bankPayout / 100;
     const retention = 1 - payout;
-    const gStage1 = Math.min(Math.max(roe * retention, 0.01), 0.14);
+    const gStage1 = Math.min(Math.max(roe * retention, 0.01), 0.22);
     const gTerm = Math.min(gStage1, 0.045);
+    const horizon = gStage1 >= 0.10 ? 10 : 5;
 
     if (ke <= gTerm) return { invalid: true };
 
@@ -606,8 +609,10 @@ export default function ValuationModelsTab({
     let pvDivs = 0;
     const rows = [];
 
-    for (let yr = 1; yr <= 5; yr += 1) {
-      const eps = bvCurr * roe;
+    for (let yr = 1; yr <= horizon; yr += 1) {
+      const gYr = yr <= 5 ? gStage1 : gStage1 + ((gTerm - gStage1) * (yr - 5)) / 5;
+      const roeYr = yr <= 5 ? roe : roe + ((ke + (roe - ke) * 0.5 - roe) * (yr - 5)) / 5;
+      const eps = bvCurr * roeYr;
       const div = eps * payout;
       const excess = eps - bvCurr * ke;
       const pvE = excess / (1 + ke) ** yr;
@@ -620,17 +625,17 @@ export default function ValuationModelsTab({
         excessReturn: excess,
         pvExcess: pvE,
       });
-      bvCurr *= 1 + gStage1;
+      bvCurr *= 1 + gYr;
     }
 
     const terminalRoe = ke + (roe - ke) * 0.5;
     const tvExcess = (bvCurr * (terminalRoe - ke)) / (ke - gTerm);
-    const priceExcess = Number(fInp.bvps) + pvExcess + tvExcess / (1 + ke) ** 5;
+    const priceExcess = Number(fInp.bvps) + pvExcess + tvExcess / (1 + ke) ** horizon;
 
     const tbvRatio =
       fInp.bvps > 0 ? Number(fInp.tbvps || fInp.bvps) / Number(fInp.bvps) : 1;
     const pricePtbv =
-      pvDivs + (bvCurr * tbvRatio * bankExitPtbv) / (1 + ke) ** 5;
+      pvDivs + (bvCurr * tbvRatio * bankExitPtbv) / (1 + ke) ** horizon;
 
     const blended = (priceExcess + pricePtbv) / 2;
     const upsidePct =

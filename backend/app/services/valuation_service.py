@@ -214,7 +214,18 @@ def _safe_multiple(num: float | None, den: float | None) -> float | None:
     return round(val, 2)
 
 
-def _detect_sector_profile(classification: dict[str, Any]) -> dict[str, Any]:
+_KNOWN_BANK_TICKERS = {
+    "NU", "GGAL", "BMA", "BBAR", "SUPV", "ITUB", "BBD", "BSBR",
+    "JPM", "BAC", "WFC", "C", "GS", "MS", "USB", "PNC", "TFC",
+    "COF", "AXP", "SCHW", "SOFI", "ALLY",
+}
+_KNOWN_REIT_TICKERS = {
+    "PLD", "AMT", "CCI", "EQIX", "SPG", "O", "PSA", "WELL", "DLR", "VICI", "AVB", "EQR",
+}
+
+
+def _detect_sector_profile(classification: dict[str, Any], ticker_symbol: str = "") -> dict[str, Any]:
+    ticker_u = (ticker_symbol or "").upper()
     sector = str(classification.get("sector") or "").lower()
     industry = str(classification.get("industry") or "").lower()
     sic_desc = str(classification.get("sic_description") or "").lower()
@@ -228,12 +239,13 @@ def _detect_sector_profile(classification: dict[str, Any]) -> dict[str, Any]:
         except ValueError:
             sic_int = None
 
-    is_reit = (sic_int == 6798) or ("reit" in combined)
+    is_reit = (ticker_u in _KNOWN_REIT_TICKERS) or (sic_int == 6798) or ("reit" in combined)
 
     is_financial = (
         not is_reit
         and (
-            (sic_int is not None and 6000 <= sic_int <= 6499)
+            (ticker_u in _KNOWN_BANK_TICKERS)
+            or (sic_int is not None and 6000 <= sic_int <= 6499)
             or any(
                 k in combined
                 for k in ("financial", "bank", "depository", "insurance", "capital markets", "credit", "asset management")
@@ -1167,11 +1179,19 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
     years_range = [str(y) for y in range(current_year - 6, current_year + 1)]
     annual_prices, split_factors = _get_annual_prices_and_splits(ticker_upper, years_range, db)
 
-    classification = estimates_data.get("classification", {})
-    sector_routing = _detect_sector_profile(classification)
+    info: dict[str, Any] = market_snapshot.get("info", {})
+    classification = dict(estimates_data.get("classification") or {})
+    if not classification.get("sector") and info.get("sector"):
+        classification["sector"] = info.get("sector")
+    if not classification.get("industry") and info.get("industry"):
+        classification["industry"] = info.get("industry")
+    if not classification.get("sic") and isinstance(raw_facts, dict) and raw_facts.get("sic"):
+        classification["sic"] = raw_facts.get("sic")
+    if not classification.get("sic_description") and isinstance(raw_facts, dict) and raw_facts.get("sicDescription"):
+        classification["sic_description"] = raw_facts.get("sicDescription")
+    sector_routing = _detect_sector_profile(classification, ticker_symbol=ticker_upper)
     is_financial = sector_routing["profile"] == "financial"
 
-    info: dict[str, Any] = market_snapshot.get("info", {})
     sec_fb: dict[str, Any] = market_snapshot.get("sec_fundamentals") or {}
     reporting_currency = detect_reporting_currency(raw_facts)
     if reporting_currency == "USD" and info.get("financialCurrency"):
@@ -1533,8 +1553,13 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
 
     yf_roe = info.get("returnOnEquity")
     yf_roe_pct = round(float(yf_roe) * 100.0, 2) if yf_roe is not None else None
-    hist_roe_med = round(median(roe_series[-5:]), 2) if roe_series else 12.0
-    base_roe_pct = yf_roe_pct if (yf_roe_pct is not None and -20.0 <= yf_roe_pct <= 45.0) else hist_roe_med
+    hist_roe_med = round(median(roe_series[-3:]), 2) if roe_series else 12.0
+    if yf_roe_pct is not None and -20.0 <= yf_roe_pct <= 45.0:
+        base_roe_pct = yf_roe_pct
+    elif roe_series:
+        base_roe_pct = round(0.65 * float(roe_series[-1]) + 0.35 * hist_roe_med, 2)
+    else:
+        base_roe_pct = hist_roe_med
 
     div_paid_sec_mm = float(sec_fb.get("dividends_paid_mm") or 0.0)
     if div_paid_sec_mm <= 0 and latest_y_sec:
@@ -1553,7 +1578,8 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
         payout_pct = 35.0
 
     med_ptbv = med_by_key.get("ptbv") or ltm_multiples.get("ptbv") or 1.8
-    exit_ptbv_default = round(min(max(float(med_ptbv), 1.0), 2.8), 2)
+    ptbv_cap = 4.5 if base_roe_pct >= 20.0 else 2.8
+    exit_ptbv_default = round(min(max(float(med_ptbv), 1.0), ptbv_cap), 2)
 
     base_ebit_margin = float(audit["ebit_margin_pct"])
     step_yr = float(trajectory["margin_step_pct_yr"])
