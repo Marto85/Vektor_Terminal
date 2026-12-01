@@ -198,8 +198,9 @@ def normalize_historical_shares(
 def detect_reporting_currency(raw_facts: dict) -> str:
     """
     Detecta la moneda original en la que están expresados los estados financieros de SEC EDGAR
-    (ej. 'USD' para empresas estadounidenses/MELI, 'ARS' para BMA, 'BRL' para PBR/NU).
+    (ej. 'USD' para empresas estadounidenses/MELI, 'ARS' para BMA, 'BRL' para PBR/NU, 'TWD' para TSM).
     """
+    yf_curr = str((raw_facts.get("_yf_fallback") or {}).get("currency") or "").strip().upper()
     gaap_data = _get_taxonomy_data(raw_facts)
     probe_tags = (
         "Assets",
@@ -210,16 +211,22 @@ def detect_reporting_currency(raw_facts: dict) -> str:
         "ProfitLoss",
         "CashAndCashEquivalentsAtCarryingValue",
     )
+    counts: dict[str, int] = {}
     for tag in probe_tags:
         tag_obj = gaap_data.get(tag)
         if isinstance(tag_obj, dict):
-            units_keys = list((tag_obj.get("units") or {}).keys())
-            if "USD" in units_keys:
-                return "USD"
-            for uk in units_keys:
-                if isinstance(uk, str) and len(uk) == 3 and uk.isalpha():
-                    return uk.upper()
-    yf_curr = str((raw_facts.get("_yf_fallback") or {}).get("currency") or "").strip().upper()
+            units = tag_obj.get("units") or {}
+            for uk, entries in units.items():
+                if isinstance(uk, str) and len(uk) == 3 and uk.isalpha() and isinstance(entries, list):
+                    counts[uk.upper()] = counts.get(uk.upper(), 0) + len(entries)
+    if counts:
+        # Priorizar la moneda con mayor cobertura de hechos (ej. TWD en 20-F de TSM vs pocas traducciones USD)
+        best_ccy = max(counts.items(), key=lambda kv: kv[1])[0]
+        if best_ccy != "USD":
+            return best_ccy
+        if yf_curr and len(yf_curr) == 3 and yf_curr.isalpha() and yf_curr != "USD" and yf_curr in counts:
+            return yf_curr
+        return "USD"
     if len(yf_curr) == 3 and yf_curr.isalpha():
         return yf_curr
     return "USD"

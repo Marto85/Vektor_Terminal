@@ -1326,6 +1326,11 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
         }
 
     latest_y_sec = valid_years[-1] if valid_years else None
+    if fallback_ebit_margin_pct == 15.0 and latest_y_sec:
+        rev_sec_fb = get_m("Ingresos Totales", latest_y_sec)
+        ebit_sec_fb = get_m("Beneficio Operativo", latest_y_sec)
+        if rev_sec_fb > 0 and ebit_sec_fb != 0.0:
+            fallback_ebit_margin_pct = round((ebit_sec_fb / rev_sec_fb) * 100.0, 2)
     if current_shares_mm <= 0.0 and latest_y_sec:
         sh_sec = get_m("Acciones en Circulación (Diluidas)", latest_y_sec) or get_m("Acciones en Circulación (Básicas)", latest_y_sec)
         if sh_sec > 0.0:

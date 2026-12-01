@@ -580,6 +580,21 @@ def _lookup_fx_multiplier(from_curr: str, to_curr: str = "USD") -> float:
     except Exception:
         pass
 
+    _FALLBACK_FX_TO_USD = {
+        "TWD": 0.031,
+        "DKK": 0.145,
+        "EUR": 1.09,
+        "GBP": 1.27,
+        "JPY": 0.0067,
+        "BRL": 0.175,
+        "ARS": 0.0010,
+        "MXN": 0.050,
+        "CNY": 0.138,
+        "HKD": 0.128,
+        "KRW": 0.00072,
+    }
+    if dst == "USD" and src in _FALLBACK_FX_TO_USD:
+        return _FALLBACK_FX_TO_USD[src]
     return 1.0
 
 
@@ -1452,7 +1467,7 @@ def _build_summary_metrics(
     ebitda_margin_out = None if is_bank_sector else ebitda_margin_pct
     roic_out = None if is_bank_sector else roic_pct
     net_debt_to_ebitda_out = None if is_bank_sector else net_debt_to_ebitda
-    ev_to_ebitda_out = None if is_bank_sector else ev_to_ebitda_ltm
+    ev_to_ebitda_out = None if (is_bank_sector or (ev_to_ebitda_ltm is not None and ev_to_ebitda_ltm <= 0)) else ev_to_ebitda_ltm
 
     raw_div_rate = info.get("dividendRate")
     raw_trailing_dy = info.get("trailingAnnualDividendYield")

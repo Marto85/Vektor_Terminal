@@ -830,7 +830,7 @@ def detect_anomalies(
                 ftype="leverage",
                 title="Salto de apalancamiento o cobertura de intereses ajustada",
                 detail=(
-                    f"Deuda Neta/EBITDA: {nd_ebitda_curr:.2f}x"
+                    f"Deuda Neta/EBITDA: {f'{nd_ebitda_curr:.2f}x' if nd_ebitda_curr is not None else 'N/D'}"
                     f"{f' (vs {nd_ebitda_prev:.2f}x previo)' if nd_ebitda_prev is not None else ''}; "
                     f"cobertura de intereses: {f'{int_cov:.2f}x' if int_cov is not None else 'N/D'}."
                     f"{f' Arrendamientos representan {lease_share:.0f}% de la deuda.' if lease_share >= 15 else ''}"
@@ -889,18 +889,18 @@ def detect_anomalies(
         if len(hist_10y_margins) >= 5:
             # Si hubo un salto estructural sostenido por fusión/adquisición (ej. Linde/Praxair):
             # o bien salto de ingresos >=35%, o bien TODOS los últimos 4 años están >= old_med + 3.5 pp.
-            if len(hist_10y_margins) >= 6:
-                old_med = float(median([v for _, v in hist_10y_margins[:-4]]))
-                recent_4_vals = [v for _, v in hist_10y_margins[-4:]]
-                recent_med = float(median(recent_4_vals))
-                all_recent_elevated = all(v >= old_med + 3.5 for v in recent_4_vals)
+            if len(hist_10y_margins) >= 5:
+                old_med = float(median([v for _, v in hist_10y_margins[:-3]]))
+                recent_3_vals = [v for _, v in hist_10y_margins[-3:]]
+                recent_med = float(median(recent_3_vals))
+                all_recent_elevated = all(v >= old_med + 3.5 for v in recent_3_vals)
                 has_ma_jump = any(
                     get_m("Ingresos Totales", valid_years[i - 1]) > 0
                     and (get_m("Ingresos Totales", valid_years[i]) / get_m("Ingresos Totales", valid_years[i - 1]) - 1.0) >= 0.35
                     for i in range(1, len(valid_years) - 1)
                 )
                 if (has_ma_jump and (recent_med - old_med) >= 4.0) or (all_recent_elevated and (recent_med - old_med) >= 4.0):
-                    hist_10y_margins = hist_10y_margins[-4:]
+                    hist_10y_margins = hist_10y_margins[-3:]
             med_10y_m = float(median([v for _, v in hist_10y_margins]))
             cyc_sectors = ("energy", "basic materials", "materials", "industrials", "semiconductor", "auto")
             is_cyc = any(k in (sector or "").lower() for k in cyc_sectors)
