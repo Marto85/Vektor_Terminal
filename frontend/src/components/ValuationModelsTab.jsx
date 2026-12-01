@@ -440,6 +440,7 @@ export default function ValuationModelsTab({
       return {
         invalid: false,
         horizonYears: norm.horizon_years || 5,
+        endMarginPct: norm.ebit_margin_end_pct ?? Number(targetEbitMargin),
         projections: norm.projections || [],
         steadyFcf6: norm.steady_fcf_terminal_mm || 0,
         priceGordon: norm.price_gordon,
@@ -464,7 +465,8 @@ export default function ValuationModelsTab({
     const capex1 = capexStage1Pct / 100;
     const capexTerm = capexTerminalPct / 100;
 
-    if (r <= gTerm || rev0 <= 0) return { invalid: true };
+    if (rev0 <= 0) return { invalid: true, missingData: true };
+    if (r <= gTerm) return { invalid: true, waccError: true };
 
     const projections = [];
     let pvStage1 = 0;
@@ -1527,9 +1529,9 @@ export default function ValuationModelsTab({
                 <div className="lg:col-span-7 space-y-5">
                   {dcfOutput.invalid ? (
                     <div className="bg-red-50 border border-red-200 rounded-xl p-6 text-red-700 font-semibold">
-                      El WACC debe ser estrictamente mayor que la tasa de
-                      crecimiento perpetuo (g) para que el valor terminal
-                      converja.
+                      {dcfOutput.missingData
+                        ? "Faltan ingresos base LTM para proyectar el DCF (ver CALIDAD_DATO en alertas)."
+                        : "El WACC debe ser estrictamente mayor que la tasa de crecimiento perpetuo (g) para que el valor terminal converja."}
                     </div>
                   ) : (
                     <>
@@ -1578,7 +1580,7 @@ export default function ValuationModelsTab({
                               </td>
                               <td className="py-2 px-3">-</td>
                               <td className="py-2 px-3">
-                                {targetEbitMargin.toFixed(1)}%
+                                {(dcfOutput.endMarginPct ?? targetEbitMargin).toFixed(1)}%
                               </td>
                               <td className="py-2 px-3 tabular-nums">
                                 {formatMoney0(dcfOutput.steadyFcf6)}

@@ -216,6 +216,9 @@ def detect_anomalies(
         enabled: bool = True,
         legacy_code: str | None = None,
     ) -> None:
+        for existing in flags:
+            if existing.get("rule_id") == rule_id and existing.get("canonical_code") == code and existing.get("type") == ftype:
+                return
         flags.append({
             "rule_id": rule_id,
             "code": legacy_code or code,
@@ -877,13 +880,25 @@ def detect_anomalies(
                 enabled=False,
             )
 
-        # R12 PICO_CICLICO (10 años)
+        # R12 PICO_CICLICO (10 años, protegido contra cambio de régimen por M&A/fusión)
         hist_10y_margins = [
             (y, (get_m("Beneficio Operativo", y) / get_m("Ingresos Totales", y)) * 100.0)
             for y in valid_years[:-1]
             if get_m("Ingresos Totales", y) > 0 and get_m("Beneficio Operativo", y) != 0.0
         ][-10:]
         if len(hist_10y_margins) >= 5:
+            # Si hubo un salto estructural por fusión/adquisición (>35% crecimiento anual y +4 pp de margen),
+            # acotar la mediana de R12 al régimen reciente para no revertir a márgenes pre-fusión (ej. Linde).
+            if len(hist_10y_margins) >= 6:
+                old_med = float(median([v for _, v in hist_10y_margins[:-4]]))
+                recent_med = float(median([v for _, v in hist_10y_margins[-4:]]))
+                has_ma_jump = any(
+                    get_m("Ingresos Totales", valid_years[i - 1]) > 0
+                    and (get_m("Ingresos Totales", valid_years[i]) / get_m("Ingresos Totales", valid_years[i - 1]) - 1.0) >= 0.35
+                    for i in range(1, len(valid_years) - 1)
+                )
+                if has_ma_jump and (recent_med - old_med) >= 4.0:
+                    hist_10y_margins = hist_10y_margins[-4:]
             med_10y_m = float(median([v for _, v in hist_10y_margins]))
             cyc_sectors = ("energy", "basic materials", "materials", "industrials", "semiconductor", "auto")
             is_cyc = any(k in (sector or "").lower() for k in cyc_sectors)

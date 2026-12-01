@@ -127,23 +127,24 @@ def _evaluate_dcf_price(params: dict[str, Any], include_details: bool = False) -
     rv_next = rv * (1.0 + g_term)
     delta_nwc_term = max(rv_next - rv, 0.0) * nwc_pct
     fcf_next = rv_next * (last_margin * (1.0 - tax_r) + da_p - capex_t) - delta_nwc_term - sbc_ded_mm + extra_adj_mm
-    tv_gordon = fcf_next / (wacc - g_term)
+    tv_gordon = max(fcf_next / (wacc - g_term), 0.0)
     fcf_last_norm = rv * (last_margin * (1.0 - tax_r) + da_p - capex_t) - sbc_ded_mm + extra_adj_mm
-    tv_mult = fcf_last_norm * exit_mult
+    tv_mult = max(fcf_last_norm * exit_mult, 0.0)
 
-    price_gordon = round((pv_fcf + tv_gordon / ((1.0 + wacc) ** horizon) - net_debt) / shares, 2)
-    price_mult = round((pv_fcf + tv_mult / ((1.0 + wacc) ** horizon) - net_debt) / shares, 2)
+    price_gordon = max(round((pv_fcf + tv_gordon / ((1.0 + wacc) ** horizon) - net_debt) / shares, 2), 0.0)
+    price_mult = max(round((pv_fcf + tv_mult / ((1.0 + wacc) ** horizon) - net_debt) / shares, 2), 0.0)
 
     tv_blend = 0.5 * (tv_gordon + tv_mult)
     pv_tv = tv_blend / ((1.0 + wacc) ** horizon)
 
     eq_val = pv_fcf + pv_tv - net_debt
-    intrinsic = round(eq_val / shares, 2)
+    intrinsic = max(round(eq_val / shares, 2), 0.0)
     upside = round(((intrinsic / cur_price) - 1.0) * 100.0, 2) if cur_price > 0 else None
     return {
         "solvable": True,
         "intrinsic_price": intrinsic,
         "upside_pct": upside,
+        "negative_terminal_fcf": fcf_last_norm <= 0,
         "price_gordon": price_gordon,
         "price_mult": price_mult,
         "steady_fcf_terminal_mm": round(fcf_next, 1),
@@ -203,7 +204,7 @@ def _apply_flag_to_params(params: dict[str, Any], flag: dict[str, Any]) -> dict[
     if param_name == "capex_pct" and adj.get("to") is not None:
         to_val = float(adj["to"])
         out["capex_stage1_pct"] = to_val
-        out["capex_terminal_pct"] = to_val
+        out["capex_terminal_pct"] = min(float(out.get("capex_terminal_pct", to_val)), to_val)
     elif param_name == "ebit_margin_pct" and adj.get("to") is not None:
         out["target_ebit_margin_pct"] = float(adj["to"])
     elif param_name == "tax_rate_pct" and adj.get("to") is not None:

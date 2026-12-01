@@ -83,10 +83,36 @@ _CURRENCY_RISK_PREMIUM_PCT: dict[str, float] = {
 }
 
 
-def _estimate_country_risk_premium_pct(country: str | None, reporting_currency: str | None) -> float:
+_KNOWN_EMERGING_COUNTRY: dict[str, str] = {
+    "YPF": "argentina",
+    "GGAL": "argentina",
+    "BMA": "argentina",
+    "BBAR": "argentina",
+    "SUPV": "argentina",
+    "PAM": "argentina",
+    "TGS": "argentina",
+    "CEPU": "argentina",
+    "LOMA": "argentina",
+    "MELI": "brazil",
+    "ITUB": "brazil",
+    "VALE": "brazil",
+    "NU": "brazil",
+    "PBR": "brazil",
+    "BBD": "brazil",
+}
+
+
+def _estimate_country_risk_premium_pct(
+    country: str | None,
+    reporting_currency: str | None,
+    ticker_symbol: str = "",
+) -> float:
     c_key = str(country or "").strip().lower()
     if c_key in _COUNTRY_RISK_PREMIUM_PCT:
         return _COUNTRY_RISK_PREMIUM_PCT[c_key]
+    t_country = _KNOWN_EMERGING_COUNTRY.get((ticker_symbol or "").upper(), "")
+    if t_country in _COUNTRY_RISK_PREMIUM_PCT:
+        return _COUNTRY_RISK_PREMIUM_PCT[t_country]
     curr_key = str(reporting_currency or "").strip().upper()
     return _CURRENCY_RISK_PREMIUM_PCT.get(curr_key, 0.0)
 
@@ -1509,7 +1535,7 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
     except Exception:
         rf_pct = 4.25
 
-    crp_pct = _estimate_country_risk_premium_pct(info.get("country"), reporting_currency)
+    crp_pct = _estimate_country_risk_premium_pct(info.get("country"), reporting_currency, ticker_symbol=ticker_upper)
     beta_val = float(info.get("beta") or 1.0)
     cost_of_equity_pct = round(
         min(max(rf_pct + beta_val * 5.0 + crp_pct, 8.0 + crp_pct * 0.7), 14.5 + crp_pct),
