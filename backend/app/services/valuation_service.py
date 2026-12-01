@@ -1765,8 +1765,32 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
         recommended_growth_pct=trajectory["recommended_rev_growth_pct"],
     )
 
-    cold_iv = float(cold_reverse.get("intrinsic_value_per_share") or 0.0)
-    norm_iv = float(norm_reverse.get("intrinsic_value_per_share") or 0.0)
+    dcf_engine_res = run_dcf(
+        dcf_inputs_payload,
+        adjustments=audit.get("flags") or [],
+    )
+    eng_rep = dcf_engine_res.get("reported") or {}
+    eng_norm = dcf_engine_res.get("normalized") or {}
+
+    if not is_financial and eng_rep.get("solvable") and eng_rep.get("intrinsic_price") is not None:
+        cold_iv = float(eng_rep["intrinsic_price"])
+        norm_iv = float(eng_norm.get("intrinsic_price") if eng_norm.get("intrinsic_price") is not None else cold_iv)
+        cold_upside_out = eng_rep.get("upside_pct")
+        norm_upside_out = eng_norm.get("upside_pct")
+        rep_capex_out = eng_rep.get("capex_stage1_pct", audit["capex_current_pct"])
+        norm_capex_out = eng_norm.get("capex_stage1_pct", audit["capex_maint_pct"])
+        norm_margin_out = eng_norm.get("ebit_margin_end_pct", norm_target_margin)
+        norm_tax_out = eng_norm.get("tax_rate_pct", float(audit.get("normalized_tax_rate_pct") or audit["tax_rate_pct"]))
+    else:
+        cold_iv = float(cold_reverse.get("intrinsic_value_per_share") or 0.0)
+        norm_iv = float(norm_reverse.get("intrinsic_value_per_share") or 0.0)
+        cold_upside_out = cold_reverse.get("upside_pct")
+        norm_upside_out = norm_reverse.get("upside_pct")
+        rep_capex_out = audit["capex_current_pct"]
+        norm_capex_out = audit["capex_maint_pct"]
+        norm_margin_out = norm_target_margin
+        norm_tax_out = float(audit.get("normalized_tax_rate_pct") or audit["tax_rate_pct"])
+
     delta_iv = round(norm_iv - cold_iv, 2)
     delta_pct = round(((norm_iv - cold_iv) / cold_iv) * 100.0, 1) if cold_iv > 0 else None
 
@@ -1781,20 +1805,20 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
         "as_reported": {
             "label": "Realidad fría (números actuales)",
             "intrinsic_value_per_share": cold_iv,
-            "upside_pct": cold_reverse.get("upside_pct"),
+            "upside_pct": cold_upside_out,
             "ebit_margin_pct": base_ebit_margin,
             "target_ebit_margin_pct": base_ebit_margin,
-            "capex_pct": audit["capex_current_pct"],
+            "capex_pct": rep_capex_out,
             "tax_rate_pct": audit["tax_rate_pct"],
         },
         "normalized": {
             "label": "Sin circunstancia extraordinaria (normalizado)",
             "intrinsic_value_per_share": norm_iv,
-            "upside_pct": norm_reverse.get("upside_pct"),
+            "upside_pct": norm_upside_out,
             "ebit_margin_pct": norm_ebit_target,
-            "target_ebit_margin_pct": norm_target_margin,
-            "capex_pct": audit["capex_maint_pct"],
-            "tax_rate_pct": float(audit.get("normalized_tax_rate_pct") or audit["tax_rate_pct"]),
+            "target_ebit_margin_pct": norm_margin_out,
+            "capex_pct": norm_capex_out,
+            "tax_rate_pct": norm_tax_out,
         },
         "delta_per_share": delta_iv,
         "delta_pct": delta_pct,
@@ -1811,11 +1835,6 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
             "fcf_yield": round((norm_fcf_mm / current_mcap_mm) * 100.0, 2) if (current_mcap_mm and current_mcap_mm > 0) else None,
         },
     }
-
-    dcf_engine_res = run_dcf(
-        dcf_inputs_payload,
-        adjustments=audit.get("flags") or [],
-    )
 
     return {
         "ticker": ticker_upper,

@@ -1,4 +1,5 @@
 from statistics import mean, median
+import time
 from typing import Any
 from urllib.parse import quote
 import requests
@@ -275,9 +276,12 @@ def build_peers_comparison(ticker_symbol: str, db: Session) -> dict[str, Any]:
     if base_row is None:
         raise ValueError(f"No se encontraron datos de mercado suficientes para {ticker_upper}")
 
-    peer_tickers = _discover_peer_tickers(ticker_upper, sector, industry)
+    peer_tickers = _discover_peer_tickers(ticker_upper, sector, industry)[:4]
     peer_rows: list[dict[str, Any]] = []
+    deadline = time.monotonic() + 8.0
     for p_tk in peer_tickers:
+        if len(peer_rows) >= 2 and time.monotonic() > deadline:
+            break
         row = _extract_comparable_row(p_tk, db, is_base=False)
         if row is not None:
             peer_rows.append(row)
