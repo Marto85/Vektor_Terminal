@@ -1597,7 +1597,7 @@ function App() {
                     activeContentTab={activeContentTab}
                     period={period}
                     onOpenInfo={openGlossary}
-                    reportingCurrency={reportingCurrency}
+                    reportingCurrency={statementsCurrency}
                     isFinancialSector={isFinancialSector}
                   />
                 )}
@@ -1628,7 +1628,7 @@ function App() {
                       </div>
                     </div>
                     <div className="hidden sm:flex space-x-2 text-gray-400 text-xs italic items-center px-2">
-                      Cifras en millones de {reportingCurrency} (salvo métricas por acción)
+                      Cifras en millones de {statementsCurrency} (salvo métricas por acción)
                     </div>
                     <div className="flex space-x-2">
                       <button
