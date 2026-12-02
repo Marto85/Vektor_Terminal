@@ -6,6 +6,7 @@ import requests
 from sqlalchemy.orm import Session
 
 from app.core.yf_client import (
+    fill_classification_fallback,
     get_cached_market_snapshot,
     get_cached_estimates_and_guidance,
     _build_summary_metrics,
@@ -20,21 +21,51 @@ CURATED_PEERS_BY_TICKER: dict[str, list[str]] = {
     "AMZN": ["MSFT", "WMT", "MELI", "SHOP", "BABA"],
     "NVDA": ["AMD", "AVGO", "QCOM", "INTC", "TSM"],
     "AMD": ["NVDA", "INTC", "AVGO", "QCOM", "MRVL"],
+    "AVGO": ["NVDA", "AMD", "QCOM", "MRVL", "TXN"],
+    "TSM": ["ASML", "NVDA", "INTC", "AVGO", "QCOM"],
+    "INTC": ["AMD", "NVDA", "TXN", "QCOM", "TSM"],
+    "QCOM": ["AVGO", "AMD", "TXN", "MRVL", "NVDA"],
+    "TXN": ["ADI", "NXPI", "QCOM", "AVGO", "INTC"],
+    "MU": ["WDC", "STX", "SNDK", "INTC", "TXN"],
+    "SNDK": ["MU", "WDC", "STX", "NVDA", "AVGO"],
+    "ARM": ["NVDA", "AMD", "QCOM", "AVGO", "MRVL"],
+    "MRVL": ["AVGO", "AMD", "QCOM", "NVDA", "TXN"],
+    "ASML": ["AMAT", "LRCX", "KLAC", "TSM", "NVDA"],
+    "AMAT": ["LRCX", "KLAC", "ASML", "TSM", "TXN"],
+    "LRCX": ["AMAT", "KLAC", "ASML", "TSM", "MU"],
+    "KLAC": ["AMAT", "LRCX", "ASML", "TSM", "TXN"],
+    "NBIS": ["MSFT", "AMZN", "ORCL", "CRM", "SNOW"],
+    "LLY": ["NVO", "JNJ", "MRK", "ABBV", "PFE"],
+    "NVO": ["LLY", "JNJ", "MRK", "ABBV", "PFE"],
     "JNJ": ["PFE", "MRK", "ABBV", "LLY", "BMY"],
     "PFE": ["JNJ", "MRK", "ABBV", "LLY", "BMY"],
+    "UNH": ["ELV", "CVS", "CI", "HUM", "LLY"],
     "KO": ["PEP", "MNST", "KDP", "MDLZ", "GIS"],
     "PEP": ["KO", "MNST", "KDP", "MDLZ", "KHC"],
+    "WMT": ["COST", "TGT", "AMZN", "HD", "LOW"],
+    "HD": ["LOW", "WMT", "COST", "TGT", "CAT"],
+    "MCD": ["SBUX", "YUM", "CMG", "DPZ", "QSR"],
+    "TSLA": ["GM", "F", "TM", "RIVN", "NVDA"],
+    "CAT": ["DE", "URI", "CMI", "LMT", "HON"],
+    "LMT": ["RTX", "NOC", "GD", "BA", "CAT"],
+    "NEE": ["DUK", "SO", "D", "AEP", "EXC"],
+    "PLD": ["AMT", "EQIX", "SPG", "PSA", "DLR"],
+    "LIN": ["APD", "SHW", "ECL", "DD", "DOW"],
+    "VALE": ["RIO", "BHP", "FCX", "SCCO", "XOM"],
     "JPM": ["BAC", "WFC", "C", "GS", "MS"],
     "BAC": ["JPM", "WFC", "C", "USB", "PNC"],
     "BMA": ["GGAL", "BBAR", "SUPV", "ITUB", "NU"],
     "GGAL": ["BMA", "BBAR", "SUPV", "ITUB", "NU"],
+    "ITUB": ["BBD", "BSBR", "NU", "GGAL", "BMA"],
     "NU": ["STNE", "PAGS", "XP", "SOFI", "ITUB"],
     "STNE": ["PAGS", "NU", "MELI", "SQ", "PYPL"],
     "MELI": ["AMZN", "SE", "SHOP", "NU", "STNE"],
     "V": ["MA", "AXP", "PYPL", "SQ", "FIS"],
     "MA": ["V", "AXP", "PYPL", "SQ", "GPN"],
+    "BLK": ["SCHW", "BX", "KKR", "TROW", "AMP"],
     "XOM": ["CVX", "COP", "SHEL", "BP", "SLB"],
     "CVX": ["XOM", "COP", "SHEL", "BP", "EOG"],
+    "YPF": ["PBR", "VIST", "XOM", "CVX", "SLB"],
 }
 
 CURATED_PEERS_BY_INDUSTRY: dict[str, list[str]] = {
@@ -43,13 +74,27 @@ CURATED_PEERS_BY_INDUSTRY: dict[str, list[str]] = {
     "internet content & information": ["GOOGL", "META", "NFLX", "SNAP", "PINS", "SPOT"],
     "internet retail": ["AMZN", "MELI", "SHOP", "BABA", "JD", "SE"],
     "consumer electronics": ["AAPL", "SONY", "HPQ", "DELL", "LOGI"],
+    "computer hardware": ["AAPL", "DELL", "HPQ", "MU", "WDC"],
     "semiconductors": ["NVDA", "AMD", "AVGO", "QCOM", "INTC", "TXN"],
-    "drug manufacturers - general": ["JNJ", "LLY", "MRK", "ABBV", "PFE", "BMY"],
+    "semiconductor equipment & materials": ["ASML", "AMAT", "LRCX", "KLAC", "TSM"],
+    "drug manufacturers - general": ["LLY", "NVO", "JNJ", "MRK", "ABBV", "PFE"],
+    "healthcare plans": ["UNH", "ELV", "CVS", "CI", "HUM"],
     "beverages - non-alcoholic": ["KO", "PEP", "MNST", "KDP", "CELH"],
+    "discount stores": ["WMT", "COST", "TGT", "DG", "DLTR"],
+    "home improvement retail": ["HD", "LOW", "WMT", "COST"],
+    "restaurants": ["MCD", "SBUX", "YUM", "CMG", "DPZ"],
+    "auto manufacturers": ["TSLA", "TM", "GM", "F"],
+    "farm & heavy construction machinery": ["CAT", "DE", "CMI", "URI"],
+    "aerospace & defense": ["LMT", "RTX", "NOC", "GD", "BA"],
+    "utilities - regulated electric": ["NEE", "DUK", "SO", "D", "AEP"],
+    "reit - industrial": ["PLD", "EQIX", "AMT", "PSA"],
+    "specialty chemicals": ["LIN", "APD", "SHW", "ECL"],
+    "other industrial metals & mining": ["VALE", "RIO", "BHP", "FCX"],
     "banks - diversified": ["JPM", "BAC", "WFC", "C", "GS", "MS"],
-    "banks - regional": ["NU", "USB", "PNC", "TFC", "FITB", "SOFI"],
+    "banks - regional": ["NU", "ITUB", "GGAL", "BMA", "USB", "PNC"],
     "credit services": ["V", "MA", "AXP", "PYPL", "COF", "SOFI"],
-    "oil & gas integrated": ["XOM", "CVX", "SHEL", "BP", "TTE", "PBR"],
+    "asset management": ["BLK", "BX", "KKR", "SCHW", "TROW"],
+    "oil & gas integrated": ["XOM", "CVX", "SHEL", "BP", "YPF", "PBR"],
 }
 
 MULTIPLE_KEYS = {
@@ -187,20 +232,13 @@ def _extract_comparable_row(ticker_upper: str, db: Session, is_base: bool = Fals
         p_fcf_ltm = "N/M"
 
     raw_cls = est.get("classification")
-    cls_info: dict[str, Any] = raw_cls if isinstance(raw_cls, dict) else {}
-    sector_val = str(
-        cls_info.get("sector")
-        or info.get("sector")
-        or sec_fb.get("sic_description")
-        or ""
-    ).strip()
-    industry_val = str(
-        cls_info.get("industry")
-        or info.get("industry")
-        or cls_info.get("sic_description")
-        or sec_fb.get("sic_description")
-        or ""
-    ).strip()
+    cls_info: dict[str, Any] = fill_classification_fallback(
+        ticker_upper,
+        raw_cls if isinstance(raw_cls, dict) else None,
+        info=info,
+    )
+    sector_val = str(cls_info.get("sector") or sec_fb.get("sic_description") or "").strip()
+    industry_val = str(cls_info.get("industry") or cls_info.get("sic_description") or sec_fb.get("sic_description") or "").strip()
 
     return {
         "ticker": ticker_upper,
@@ -263,7 +301,10 @@ def build_peers_comparison(ticker_symbol: str, db: Session) -> dict[str, Any]:
     ticker_upper = ticker_symbol.upper()
     est = get_cached_estimates_and_guidance(ticker_upper, db)
     raw_cls = est.get("classification")
-    classification: dict[str, Any] = raw_cls if isinstance(raw_cls, dict) else {}
+    classification: dict[str, Any] = fill_classification_fallback(
+        ticker_upper,
+        raw_cls if isinstance(raw_cls, dict) else None,
+    )
     sector = str(classification.get("sector") or "")
     industry = str(classification.get("industry") or "")
     sic_desc = str(classification.get("sic_description") or "")

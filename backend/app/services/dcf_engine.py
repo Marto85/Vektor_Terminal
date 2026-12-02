@@ -2,7 +2,7 @@
 
 Reglas de diseño:
 - Un solo motor en backend consumido por ValuationModelsTab, ValuationTab, simulador y exportaciones.
-- Horizonte institucional de 10 años para compounders (crecimiento >= 10%) y 5 años para maduras,
+- Horizonte institucional de 10 años para compounders y crecimiento sostenido (crecimiento >= 7%) y 5 años para maduras,
   con convergencia gradual (Etapa 1: años 1-5, Etapa 2: años 6-10 hacia crecimiento terminal).
 - Mismos supuestos de crecimiento, WACC, múltiplo terminal y horizonte para Reportado y Normalizado;
   solo cambian los parámetros explícitamente ajustados por las reglas activas.
@@ -69,9 +69,9 @@ def _evaluate_dcf_price(params: dict[str, Any], include_details: bool = False) -
     extra_adj_mm = float(params.get("extra_adj_mm") or 0.0)
     exit_mult = min(max(float(params.get("exit_multiple") or 18.0), 6.0), 40.0)
 
-    horizon = int(params.get("horizon_years") or (10 if g1 >= 0.10 else 5))
+    horizon = int(params.get("horizon_years") or (10 if g1 >= 0.07 else 5))
     if horizon not in (5, 10):
-        horizon = 10 if g1 >= 0.10 else 5
+        horizon = 10 if g1 >= 0.07 else 5
 
     margin_horizon = min(horizon, 5)
     margin_step = (target_m - ebit_m0) / float(margin_horizon)

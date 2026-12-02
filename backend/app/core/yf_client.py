@@ -28,6 +28,104 @@ CF_LTM_SCHEMA_VERSION = 6
 SEC_HEADERS = {"User-Agent": SEC_USER_AGENT}
 WEB_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; VektorTerminal/1.0)"}
 
+CURATED_CLASSIFICATION_BY_TICKER: dict[str, tuple[str, str]] = {
+    "AAPL": ("Technology", "Consumer Electronics"),
+    "MSFT": ("Technology", "Software - Infrastructure"),
+    "ORCL": ("Technology", "Software - Infrastructure"),
+    "CRM": ("Technology", "Software - Application"),
+    "GOOGL": ("Communication Services", "Internet Content & Information"),
+    "META": ("Communication Services", "Internet Content & Information"),
+    "NFLX": ("Communication Services", "Entertainment"),
+    "AMZN": ("Consumer Cyclical", "Internet Retail"),
+    "MELI": ("Consumer Cyclical", "Internet Retail"),
+    "SHOP": ("Technology", "Software - Application"),
+    "BABA": ("Consumer Cyclical", "Internet Retail"),
+    "SE": ("Consumer Cyclical", "Internet Retail"),
+    "HD": ("Consumer Cyclical", "Home Improvement Retail"),
+    "MCD": ("Consumer Cyclical", "Restaurants"),
+    "TSLA": ("Consumer Cyclical", "Auto Manufacturers"),
+    "WMT": ("Consumer Defensive", "Discount Stores"),
+    "KO": ("Consumer Defensive", "Beverages - Non-Alcoholic"),
+    "PEP": ("Consumer Defensive", "Beverages - Non-Alcoholic"),
+    "NVDA": ("Technology", "Semiconductors"),
+    "AMD": ("Technology", "Semiconductors"),
+    "AVGO": ("Technology", "Semiconductors"),
+    "TSM": ("Technology", "Semiconductors"),
+    "INTC": ("Technology", "Semiconductors"),
+    "QCOM": ("Technology", "Semiconductors"),
+    "TXN": ("Technology", "Semiconductors"),
+    "MU": ("Technology", "Semiconductors"),
+    "ARM": ("Technology", "Semiconductors"),
+    "MRVL": ("Technology", "Semiconductors"),
+    "SNDK": ("Technology", "Computer Hardware"),
+    "ASML": ("Technology", "Semiconductor Equipment & Materials"),
+    "AMAT": ("Technology", "Semiconductor Equipment & Materials"),
+    "LRCX": ("Technology", "Semiconductor Equipment & Materials"),
+    "KLAC": ("Technology", "Semiconductor Equipment & Materials"),
+    "NBIS": ("Technology", "Software - Infrastructure"),
+    "LLY": ("Healthcare", "Drug Manufacturers - General"),
+    "NVO": ("Healthcare", "Drug Manufacturers - General"),
+    "JNJ": ("Healthcare", "Drug Manufacturers - General"),
+    "PFE": ("Healthcare", "Drug Manufacturers - General"),
+    "UNH": ("Healthcare", "Healthcare Plans"),
+    "JPM": ("Financial Services", "Banks - Diversified"),
+    "BAC": ("Financial Services", "Banks - Diversified"),
+    "WFC": ("Financial Services", "Banks - Diversified"),
+    "C": ("Financial Services", "Banks - Diversified"),
+    "ITUB": ("Financial Services", "Banks - Regional"),
+    "NU": ("Financial Services", "Banks - Regional"),
+    "GGAL": ("Financial Services", "Banks - Regional"),
+    "BMA": ("Financial Services", "Banks - Regional"),
+    "BBAR": ("Financial Services", "Banks - Regional"),
+    "SUPV": ("Financial Services", "Banks - Regional"),
+    "V": ("Financial Services", "Credit Services"),
+    "MA": ("Financial Services", "Credit Services"),
+    "PYPL": ("Financial Services", "Credit Services"),
+    "BLK": ("Financial Services", "Asset Management"),
+    "XOM": ("Energy", "Oil & Gas Integrated"),
+    "CVX": ("Energy", "Oil & Gas Integrated"),
+    "YPF": ("Energy", "Oil & Gas Integrated"),
+    "PBR": ("Energy", "Oil & Gas Integrated"),
+    "VALE": ("Basic Materials", "Other Industrial Metals & Mining"),
+    "LIN": ("Basic Materials", "Specialty Chemicals"),
+    "CAT": ("Industrials", "Farm & Heavy Construction Machinery"),
+    "LMT": ("Industrials", "Aerospace & Defense"),
+    "NEE": ("Utilities", "Utilities - Regulated Electric"),
+    "PLD": ("Real Estate", "REIT - Industrial"),
+}
+
+
+def fill_classification_fallback(
+    ticker_upper: str,
+    classification: dict[str, Any] | None = None,
+    info: dict[str, Any] | None = None,
+    raw_facts: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Completa sector, industria y SIC desde info/SEC o el catálogo curado si faltan."""
+    out = dict(classification or {})
+    info_d = info if isinstance(info, dict) else {}
+    facts_d = raw_facts if isinstance(raw_facts, dict) else {}
+
+    if not out.get("sector") and info_d.get("sector"):
+        out["sector"] = str(info_d["sector"]).strip()
+    if not out.get("industry") and info_d.get("industry"):
+        out["industry"] = str(info_d["industry"]).strip()
+    if not out.get("sic") and facts_d.get("sic"):
+        out["sic"] = facts_d.get("sic")
+    if not out.get("sic_description") and facts_d.get("sicDescription"):
+        out["sic_description"] = str(facts_d.get("sicDescription") or "").strip()
+
+    curated = CURATED_CLASSIFICATION_BY_TICKER.get(ticker_upper.upper())
+    if curated:
+        if not out.get("sector"):
+            out["sector"] = curated[0]
+        if not out.get("industry"):
+            out["industry"] = curated[1]
+
+    if not out.get("industry") and out.get("sic_description"):
+        out["industry"] = str(out["sic_description"]).strip()
+    return out
+
 MESES_ES = {
     1: "Ene",
     2: "Feb",
@@ -1268,12 +1366,16 @@ def get_cached_estimates_and_guidance(ticker_symbol: str, db: Session) -> dict[s
 
     payload: dict[str, Any] = {
         "ticker": ticker_upper,
-        "classification": {
-            "sector": info.get("sector") or "",
-            "industry": info.get("industry") or sic_description or "",
-            "sic": sic_code,
-            "sic_description": sic_description or "",
-        },
+        "classification": fill_classification_fallback(
+            ticker_upper,
+            {
+                "sector": info.get("sector") or "",
+                "industry": info.get("industry") or sic_description or "",
+                "sic": sic_code,
+                "sic_description": sic_description or "",
+            },
+            info=info,
+        ),
         "consensus_summary": {
             "forward_eps": forward_eps,
             "trailing_eps": _to_float(info.get("trailingEps"), 2),

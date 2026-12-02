@@ -1127,6 +1127,40 @@ export default function ValuationModelsTab({
               </div>
             </div>
 
+            {/* GUÍA DE INTERPRETACIÓN Y COMPLEMENTO CON DCF INVERSO */}
+            {(() => {
+              const repPx = activeDcfEngine?.reported?.intrinsic_price ?? valData?.valuation_comparison?.as_reported?.intrinsic_value_per_share;
+              const normPx = activeDcfEngine?.normalized?.intrinsic_price ?? valData?.valuation_comparison?.normalized?.intrinsic_value_per_share;
+              const refIv = Number(normPx || repPx || 0);
+              const gapPct = currentPrice > 0 && refIv > 0 ? ((refIv - currentPrice) / currentPrice) * 100 : null;
+              const highDivergence = selectedModel === "dcf" && (refIv <= 0 || (gapPct !== null && (gapPct <= -20 || gapPct >= 40)));
+              const modelGuideText =
+                selectedModel === "dcf"
+                  ? "El DCF en 2 etapas proyecta los flujos de caja libres futuros (5 o 10 años según el ritmo de crecimiento) y los descuenta al WACC. Compará siempre la Realidad Fría (números tal como vienen reportados) frente al Escenario Normalizado (ajustando CapEx expansivo o picos/valles transitorios)."
+                  : selectedModel === "excess_return"
+                  ? "El modelo Excess Return compara la rentabilidad sobre el patrimonio (ROE) frente al Costo de Equity (Ke): una entidad financiera crea valor por encima de su valor libros solo si su ROE supera de forma sostenible al Ke."
+                  : selectedModel === "ddm"
+                  ? "El Modelo de Descuento de Dividendos (DDM) valúa la acción por el flujo de dividendos futuros descontados al Costo de Equity; es útil solo cuando la empresa distribuye de manera estable y predecible."
+                  : "La valuación por múltiplos contrasta el precio actual frente a métricas comparables históricas y de pares del sector; sirve como referencia relativa de mercado y no reemplaza el flujo descontado.";
+
+              return (
+                <div className={`rounded-xl border px-4 py-3 flex items-start gap-2.5 text-xs ${highDivergence ? "bg-indigo-50/70 border-indigo-200 text-indigo-950" : "bg-slate-50 border-slate-200 text-slate-700"}`}>
+                  <Info className={`w-4 h-4 shrink-0 mt-0.5 ${highDivergence ? "text-indigo-600" : "text-slate-500"}`} />
+                  <div className="space-y-1 leading-relaxed">
+                    <p>
+                      <strong className="text-slate-900">¿Qué estás evaluando y cómo interpretarlo?</strong> {modelGuideText}
+                    </p>
+                    <p>
+                      <strong className={highDivergence ? "text-indigo-900" : "text-slate-900"}>
+                        {highDivergence ? "Complemento clave recomendado (brecha amplia vs. mercado): " : "Complementá siempre con el DCF Inverso: "}
+                      </strong>
+                      el modelo directo responde cuánto vale el activo bajo tus supuestos, pero es muy sensible al WACC, margen y tasa terminal. Revisá el <strong className="text-slate-900">DCF Inverso</strong> (en la pestaña <em>Valuación</em>) para ver qué crecimiento anual exacto está descontando hoy el precio de mercado y validar si esa exigencia es realista frente a su historia y consenso.
+                    </p>
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* ALERTAS DE ANOMALÍAS CONTABLES Y PUENTE DUAL */}
             {(audit.has_anomalies || (audit.flags && audit.flags.length > 0)) && (
               <div className="bg-amber-50/80 border border-amber-300 rounded-xl p-4 space-y-3">

@@ -21,6 +21,7 @@ from app.services.financial_parser import (
 )
 from app.core.yf_client import (
     _lookup_fx_multiplier,
+    fill_classification_fallback,
     get_cached_market_snapshot,
     get_cached_estimates_and_guidance,
 )
@@ -1229,15 +1230,12 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
     annual_prices, split_factors = _get_annual_prices_and_splits(ticker_upper, years_range, db)
 
     info: dict[str, Any] = market_snapshot.get("info", {})
-    classification = dict(estimates_data.get("classification") or {})
-    if not classification.get("sector") and info.get("sector"):
-        classification["sector"] = info.get("sector")
-    if not classification.get("industry") and info.get("industry"):
-        classification["industry"] = info.get("industry")
-    if not classification.get("sic") and isinstance(raw_facts, dict) and raw_facts.get("sic"):
-        classification["sic"] = raw_facts.get("sic")
-    if not classification.get("sic_description") and isinstance(raw_facts, dict) and raw_facts.get("sicDescription"):
-        classification["sic_description"] = raw_facts.get("sicDescription")
+    classification = fill_classification_fallback(
+        ticker_upper,
+        estimates_data.get("classification") if isinstance(estimates_data, dict) else None,
+        info=info,
+        raw_facts=raw_facts if isinstance(raw_facts, dict) else None,
+    )
     sector_routing = _detect_sector_profile(classification, ticker_symbol=ticker_upper)
     is_financial = sector_routing["profile"] == "financial"
 

@@ -853,6 +853,9 @@ export default function ValuationTab({ ticker, onOpenInfo, onOpenValuationModels
                   )}
                 </div>
                 <p className="text-xs text-gray-600 mt-1">{routing.rationale}</p>
+                <p className="text-[11px] text-slate-600 mt-1.5 leading-relaxed bg-slate-50 border border-slate-200/80 rounded px-2.5 py-1.5">
+                  <strong className="text-slate-800">Cómo leer esta sección:</strong> primero revisá la auditoría contable (distorsiones entre valor frío y normalizado) y sus múltiplos históricos; luego contrastá siempre el resultado con el <strong className="text-slate-800">DCF Inverso</strong> más abajo para saber qué crecimiento anual ya exige el precio actual del mercado (especialmente si hay una brecha amplia entre el valor intrínseco y la cotización).
+                </p>
               </div>
             </div>
             <div className="text-right shrink-0">
