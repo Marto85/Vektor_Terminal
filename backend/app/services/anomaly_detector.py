@@ -793,6 +793,7 @@ def detect_anomalies(
             eff_tax_pct = (tax_curr / ebt_curr) * 100.0
             if eff_tax_pct < 10.0 or eff_tax_pct > 35.0 or abs(eff_tax_pct - base_tax_pct) >= 8.0:
                 normalized_tax_rate_pct = round(min(max(base_tax_pct, 10.0), 35.0), 2)
+                extreme_tax = eff_tax_pct > 40.0 or eff_tax_pct < 5.0
                 tax_impact_mm = ebt_curr * ((eff_tax_pct - normalized_tax_rate_pct) / 100.0)
                 _add_flag(
                     rule_id="R7",
@@ -806,8 +807,12 @@ def detect_anomalies(
                     evidence={"eff_tax_pct": round(eff_tax_pct, 2), "baseline_tax_pct": normalized_tax_rate_pct},
                     adjustment={"param": "tax_rate_pct", "from": round(eff_tax_pct, 2), "to": normalized_tax_rate_pct},
                     impact_mm=-tax_impact_mm,
-                    confidence=tax_base_info["confidence"],
-                    enabled=bool(tax_base_info["auto_adjust"]),
+                    confidence=(
+                        tax_base_info["confidence"]
+                        if tax_base_info["auto_adjust"]
+                        else ("medium" if extreme_tax else tax_base_info["confidence"])
+                    ),
+                    enabled=bool(tax_base_info["auto_adjust"] or extreme_tax),
                 )
 
         # R8 FINANCIACION_CICLO

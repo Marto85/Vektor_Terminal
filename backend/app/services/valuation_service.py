@@ -1843,8 +1843,6 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
     if is_financial:
         dcf_engine_res = {
             "applicable": False,
-            "reported": {"solvable": False},
-            "normalized": {"solvable": False},
             "active_codes": [],
         }
     else:
