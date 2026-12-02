@@ -267,6 +267,7 @@ def extract_annual_metrics(raw_facts: dict) -> list:
                     
                     unit_key = "USD" if "USD" in units_keys else units_keys[0]
                     units = gaap_data[tag]["units"][unit_key]
+                    added_for_tag = 0
                     
                     for entry in units:
                         if entry.get("form") in ANNUAL_FORMS and entry.get("fp") == "FY":
@@ -302,6 +303,9 @@ def extract_annual_metrics(raw_facts: dict) -> list:
                                     "end": str(entry.get("end") or ""),
                                     "filed": str(entry.get("filed") or ""),
                                 })
+                                added_for_tag += 1
+                    if added_for_tag == 0:
+                        continue
                     found_tag = True
                     # Si SG&A tomó solo GeneralAndAdministrativeExpense, sumar SellingAndMarketingExpense si existe
                     if (
@@ -382,6 +386,11 @@ def extract_annual_metrics(raw_facts: dict) -> list:
 
     # MOTOR DE CONTINGENCIA
     for y in years_range:
+        if get_val("Ingresos Totales", y) == 0.0:
+            cogs_y = get_val("Coste de los bienes vendidos", y)
+            gp_y = get_val("Beneficio Bruto", y)
+            if cogs_y != 0.0 and gp_y != 0.0:
+                set_val("Ingresos Totales", y, gp_y + cogs_y)
         if get_val("Beneficio Bruto", y) == 0.0:
             set_val("Beneficio Bruto", y, get_val("Ingresos Totales", y) - get_val("Coste de los bienes vendidos", y))
         if get_val("Gastos Operativos Totales", y) == 0.0:
@@ -510,6 +519,7 @@ def extract_quarterly_metrics(raw_facts: dict) -> list:
                     
                     unit_key = "USD" if "USD" in units_keys else units_keys[0]
                     units = gaap_data[tag]["units"][unit_key]
+                    added_for_tag = 0
                     
                     for entry in units:
                         fy = entry.get("fy", 0)
@@ -547,6 +557,9 @@ def extract_quarterly_metrics(raw_facts: dict) -> list:
                                     "end": str(entry.get("end") or ""),
                                     "filed": str(entry.get("filed") or ""),
                                 })
+                                added_for_tag += 1
+                    if added_for_tag == 0:
+                        continue
                     found_tag = True
                     break
             
@@ -665,6 +678,13 @@ def extract_quarterly_metrics(raw_facts: dict) -> list:
         return num / den
 
     for p in periods_range:
+        if get_val("Ingresos Totales", p) == 0.0:
+            cogs_p = get_val("Coste de los bienes vendidos", p)
+            gp_p = get_val("Beneficio Bruto", p)
+            if cogs_p != 0.0 and gp_p != 0.0:
+                set_val("Ingresos Totales", p, gp_p + cogs_p)
+                if ("Coste de los bienes vendidos", p) in present_cells and ("Beneficio Bruto", p) in present_cells:
+                    present_cells.add(("Ingresos Totales", p))
         if get_val("Beneficio Bruto", p) == 0.0:
             set_val("Beneficio Bruto", p, get_val("Ingresos Totales", p) - get_val("Coste de los bienes vendidos", p))
         if get_val("Gastos Operativos Totales", p) == 0.0:

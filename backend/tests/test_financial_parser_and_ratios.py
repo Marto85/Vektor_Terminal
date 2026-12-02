@@ -364,3 +364,71 @@ def test_52_53_week_early_january_end_date_maps_to_prior_fiscal_year():
     rows = extract_annual_metrics(raw)
     rev_row = next(r for r in rows if r["Métrica"] == "Ingresos Totales")
     assert rev_row[str(curr_y)] == 12_000.0
+
+
+def test_empty_priority_revenue_tag_falls_through_and_derives_from_gp_plus_cogs():
+    curr_y = datetime.now().year - 1
+    raw_fallthrough = {
+        "facts": {
+            "us-gaap": {
+                "RevenueFromContractWithCustomerExcludingAssessedTax": {
+                    "units": {"USD": [{"fy": 2010, "fp": "FY", "form": "10-K", "val": 1_000_000_000}]}
+                },
+                "Revenues": {
+                    "units": {
+                        "USD": [
+                            {
+                                "fy": curr_y,
+                                "fp": "FY",
+                                "form": "10-K",
+                                "start": f"{curr_y}-01-01",
+                                "end": f"{curr_y}-12-31",
+                                "val": 50_000_000_000,
+                            }
+                        ]
+                    }
+                },
+            }
+        }
+    }
+    rows_ft = extract_annual_metrics(raw_fallthrough)
+    rev_ft = next(r for r in rows_ft if r["Métrica"] == "Ingresos Totales")
+    assert rev_ft[str(curr_y)] == 50_000.0
+
+    raw_derived = {
+        "facts": {
+            "us-gaap": {
+                "CostOfRevenue": {
+                    "units": {
+                        "USD": [
+                            {
+                                "fy": curr_y,
+                                "fp": "FY",
+                                "form": "10-K",
+                                "start": f"{curr_y}-01-01",
+                                "end": f"{curr_y}-12-31",
+                                "val": 24_000_000_000,
+                            }
+                        ]
+                    }
+                },
+                "GrossProfit": {
+                    "units": {
+                        "USD": [
+                            {
+                                "fy": curr_y,
+                                "fp": "FY",
+                                "form": "10-K",
+                                "start": f"{curr_y}-01-01",
+                                "end": f"{curr_y}-12-31",
+                                "val": 14_000_000_000,
+                            }
+                        ]
+                    }
+                },
+            }
+        }
+    }
+    rows_der = extract_annual_metrics(raw_derived)
+    rev_der = next(r for r in rows_der if r["Métrica"] == "Ingresos Totales")
+    assert rev_der[str(curr_y)] == 38_000.0

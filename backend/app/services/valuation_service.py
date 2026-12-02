@@ -1282,11 +1282,25 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
         return lookup.get(metric, {}).get(y, 0.0)
 
     if fallback_ebit_margin_pct == 15.0:
-        hist_margins_fb = [
-            (get_m("Beneficio Operativo", y) / get_m("Ingresos Totales", y)) * 100.0
-            for y in years_range
-            if get_m("Ingresos Totales", y) > 0 and get_m("Beneficio Operativo", y) != 0.0
-        ]
+        hist_margins_fb = []
+        for y in years_range:
+            rev_y = get_m("Ingresos Totales", y)
+            if rev_y <= 0:
+                continue
+            ebit_y = get_m("Beneficio Operativo", y)
+            if ebit_y == 0.0:
+                gp_y = get_m("Beneficio Bruto", y)
+                rd_y = get_m("Investigación y Desarrollo", y)
+                sga_y = get_m("Gastos de Venta, Generales y Administrativos", y)
+                if gp_y != 0.0 and (rd_y != 0.0 or sga_y != 0.0):
+                    ebit_y = gp_y - rd_y - sga_y
+                else:
+                    ebt_y = get_m("Beneficio antes de Impuestos", y)
+                    int_y = abs(get_m("Gastos por Intereses", y))
+                    if ebt_y != 0.0:
+                        ebit_y = ebt_y + int_y
+            if ebit_y != 0.0:
+                hist_margins_fb.append((ebit_y / rev_y) * 100.0)
         if hist_margins_fb:
             fallback_ebit_margin_pct = round(float(median(hist_margins_fb)), 2)
 
@@ -1299,12 +1313,17 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
         gp = get_m("Beneficio Bruto", y)
         ebit = get_m("Beneficio Operativo", y)
         if ebit == 0.0 and rev > 0:
-            rd_y = get_m("Gastos de I+D", y)
-            sga_y = get_m("Gastos de Venta, Generales y Administrativos (SG&A)", y)
+            rd_y = get_m("Investigación y Desarrollo", y)
+            sga_y = get_m("Gastos de Venta, Generales y Administrativos", y)
             if gp != 0.0 and (rd_y != 0.0 or sga_y != 0.0):
                 ebit = gp - rd_y - sga_y
-            elif fallback_ebit_margin_pct:
-                ebit = rev * (fallback_ebit_margin_pct / 100.0)
+            else:
+                ebt_y = get_m("Beneficio antes de Impuestos", y)
+                int_y = abs(get_m("Gastos por Intereses", y))
+                if ebt_y != 0.0:
+                    ebit = ebt_y + int_y
+                elif fallback_ebit_margin_pct:
+                    ebit = rev * (fallback_ebit_margin_pct / 100.0)
 
         da = get_m("Depreciación y Amortización", y)
         ebitda = ebit + da if (ebit != 0.0 or da != 0.0) else 0.0
@@ -1417,8 +1436,24 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
     if ttm_data.get("is_complete") and float(ttm_flows.get("Ingresos Totales") or 0.0) > 0 and rev_ltm <= 0:
         rev_ltm = float(ttm_flows["Ingresos Totales"])
     rev_base = rev_ltm if rev_ltm > 0 else latest_sec_rev
+    if rev_base <= 0.0:
+        for y in reversed(valid_years):
+            r_y = get_m("Ingresos Totales", y)
+            if r_y > 0.0:
+                rev_base = r_y
+                break
+        if rev_base <= 0.0 and float(sec_fb.get("revenue_mm") or 0.0) > 0.0:
+            rev_base = float(sec_fb["revenue_mm"]) * (sec_fx_rate if stale_sec_fb_fx else 1.0)
 
-    latest_equity_mm = get_m("Patrimonio neto", latest_y_sec) if latest_y_sec else float(sec_fb.get("book_equity_mm") or 0.0)
+    latest_equity_mm = get_m("Patrimonio neto", latest_y_sec) if latest_y_sec else 0.0
+    if latest_equity_mm <= 0.0:
+        for y in reversed(valid_years):
+            eq_y = get_m("Patrimonio neto", y)
+            if eq_y > 0.0:
+                latest_equity_mm = eq_y
+                break
+        if latest_equity_mm <= 0.0 and float(sec_fb.get("book_equity_mm") or 0.0) > 0.0:
+            latest_equity_mm = float(sec_fb["book_equity_mm"]) * (sec_fx_rate if stale_sec_fb_fx else 1.0)
     pb_raw = info.get("priceToBook")
     pb_ltm = round(float(pb_raw), 2) if pb_raw is not None else (_safe_multiple(current_mcap_mm, latest_equity_mm) if latest_equity_mm > 0 else None)
     if latest_equity_mm <= 0 and pb_ltm and pb_ltm > 0 and current_mcap_mm:
@@ -1807,10 +1842,18 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
         recommended_growth_pct=trajectory["recommended_rev_growth_pct"],
     )
 
-    dcf_engine_res = run_dcf(
-        dcf_inputs_payload,
-        adjustments=audit.get("flags") or [],
-    )
+    if is_financial:
+        dcf_engine_res = {
+            "applicable": False,
+            "reported": {"solvable": False},
+            "normalized": {"solvable": False},
+            "active_codes": [],
+        }
+    else:
+        dcf_engine_res = run_dcf(
+            dcf_inputs_payload,
+            adjustments=audit.get("flags") or [],
+        )
     eng_rep = dcf_engine_res.get("reported") or {}
     eng_norm = dcf_engine_res.get("normalized") or {}
 

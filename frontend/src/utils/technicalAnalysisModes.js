@@ -597,8 +597,12 @@ function analyzeElliottMode(candles, pivots, volInfo) {
   const fib500 = fmtPx(cycleIsUp ? effectiveHigh - diff * 0.5 : effectiveLow + diff * 0.5);
   const fib618 = fmtPx(cycleIsUp ? effectiveHigh - diff * 0.618 : effectiveLow + diff * 0.618);
   const fib786 = fmtPx(cycleIsUp ? effectiveHigh - diff * 0.786 : effectiveLow + diff * 0.786);
-  const ext1272 = fmtPx(cycleIsUp ? effectiveLow + diff * 1.272 : effectiveHigh - diff * 1.272);
-  const ext1618 = fmtPx(cycleIsUp ? effectiveLow + diff * 1.618 : effectiveHigh - diff * 1.618);
+  const ext1272Raw = cycleIsUp ? effectiveLow + diff * 1.272 : effectiveHigh - diff * 1.272;
+  const ext1618Raw = cycleIsUp ? effectiveLow + diff * 1.618 : effectiveHigh - diff * 1.618;
+  const ext1272Num = ext1272Raw > 0 ? ext1272Raw : Math.max(0.01, effectiveLow * 0.728);
+  const ext1618Num = ext1618Raw > 0 ? ext1618Raw : Math.max(0.01, Math.min(ext1272Num * 0.75, effectiveLow * 0.382));
+  const ext1272 = fmtPx(ext1272Num);
+  const ext1618 = fmtPx(ext1618Num);
 
   const waveLine = wavePivots.map((p) => ({
     time: p.time,
@@ -619,13 +623,33 @@ function analyzeElliottMode(candles, pivots, volInfo) {
 
   const brokenGolden =
     (cycleIsUp && lastPrice < fib618) || (!cycleIsUp && lastPrice > fib618);
-  const oppTarget = cycleIsUp ? Math.max(effectiveHigh, ext1272) : Math.min(effectiveLow, ext1272);
+  let oppTarget = cycleIsUp ? Math.max(effectiveHigh, ext1272) : Math.min(effectiveLow, ext1272);
+  let oppNote = `extensión 127.2% en $${ext1272}`;
+  if (cycleIsUp && lastPrice >= oppTarget) {
+    if (ext1618 > lastPrice) {
+      oppTarget = ext1618;
+      oppNote = `extensión 161.8% en $${ext1618}`;
+    } else {
+      oppTarget = fmtPx(lastPrice * 1.05);
+      oppNote = `proyección +5% sobre cierre actual ($${fmtPx(oppTarget)})`;
+    }
+  } else if (!cycleIsUp && lastPrice <= oppTarget) {
+    if (ext1618 < lastPrice) {
+      oppTarget = ext1618;
+      oppNote = `extensión 161.8% en $${ext1618}`;
+    } else {
+      oppTarget = fmtPx(lastPrice * 0.95);
+      oppNote = `proyección -5% bajo cierre actual ($${fmtPx(oppTarget)})`;
+    }
+  }
   const oppText = cycleIsUp
-    ? `Confirmación / ruptura opuesta: superación de $${fmtPx(oppTarget)} (extensión 127.2% en $${ext1272}).`
-    : `Confirmación / ruptura opuesta: perforación de $${fmtPx(oppTarget)} (extensión 127.2% en $${ext1272}).`;
+    ? `Confirmación / ruptura opuesta: superación de $${fmtPx(oppTarget)} (${oppNote}).`
+    : `Confirmación / ruptura opuesta: perforación de $${fmtPx(oppTarget)} (${oppNote}).`;
+  const originPx = fmtPx(wavePivots[0].price);
+  const invTargetPx = brokenGolden ? originPx : fib618;
   const invCore = brokenGolden
-    ? `Invalidación estructural: nivel áureo Fib 61.8% ($${fib618}) ya vulnerado; referencia final en origen (${labels[0]}) $${wavePivots[0].price.toFixed(pxDec)}.`
-    : `Invalidación estructural: quiebre de Fib 61.8% ($${fib618}) o del origen (${labels[0]}) en $${wavePivots[0].price.toFixed(pxDec)}.`;
+    ? `Invalidación estructural: nivel áureo Fib 61.8% ya vulnerado; referencia final en origen (${labels[0]}) $${invTargetPx}.`
+    : `Invalidación estructural: quiebre de Fib 61.8% ($${fib618}) o del origen (${labels[0]}) en $${originPx}.`;
 
   return {
     mode: 'elliott',

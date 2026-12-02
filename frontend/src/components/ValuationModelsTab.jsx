@@ -1192,10 +1192,14 @@ export default function ValuationModelsTab({
                       </span>
                       <div className="flex items-baseline justify-between mt-1">
                         <span className="text-base font-extrabold text-gray-900 tabular-nums">
-                          {formatMoney(
-                            activeDcfEngine?.reported?.intrinsic_price ??
-                              valData?.valuation_comparison?.as_reported?.intrinsic_value_per_share
-                          )}
+                          {(() => {
+                            const repVal =
+                              activeDcfEngine?.reported?.intrinsic_price ??
+                              valData?.valuation_comparison?.as_reported?.intrinsic_value_per_share;
+                            return repVal != null && Number(repVal) > 0
+                              ? formatMoney(repVal)
+                              : "N/M — modelo no aplicable";
+                          })()}
                         </span>
                         <span className="text-xs text-gray-600 tabular-nums">
                           EBIT {activeDcfEngine?.reported?.ebit_margin_start_pct ?? valData?.valuation_comparison?.as_reported?.ebit_margin_pct}% · CapEx{" "}
@@ -1209,10 +1213,14 @@ export default function ValuationModelsTab({
                       </span>
                       <div className="flex items-baseline justify-between mt-1">
                         <span className="text-base font-extrabold text-emerald-900 tabular-nums">
-                          {formatMoney(
-                            activeDcfEngine?.normalized?.intrinsic_price ??
-                              valData?.valuation_comparison?.normalized?.intrinsic_value_per_share
-                          )}
+                          {(() => {
+                            const normVal =
+                              activeDcfEngine?.normalized?.intrinsic_price ??
+                              valData?.valuation_comparison?.normalized?.intrinsic_value_per_share;
+                            return normVal != null && Number(normVal) > 0
+                              ? formatMoney(normVal)
+                              : "N/M — modelo no aplicable";
+                          })()}
                         </span>
                         {activeDcfEngine && activeDcfEngine.reported?.intrinsic_price > 0 ? (
                           <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold tabular-nums">

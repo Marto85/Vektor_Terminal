@@ -927,7 +927,9 @@ export default function ValuationTab({ ticker, onOpenInfo, onOpenValuationModels
                         </span>
                         <div className="flex items-baseline justify-between mt-1">
                           <span className="text-base font-extrabold text-gray-900 tabular-nums">
-                            {formatMoney(valData.valuation_comparison.as_reported.intrinsic_value_per_share)}
+                            {(valData.valuation_comparison.as_reported.intrinsic_value_per_share ?? 0) > 0
+                              ? formatMoney(valData.valuation_comparison.as_reported.intrinsic_value_per_share)
+                              : "N/M — modelo no aplicable"}
                           </span>
                           {valData.valuation_comparison.as_reported.upside_pct != null && (
                             <span className="text-xs font-semibold text-gray-600 tabular-nums">
@@ -955,7 +957,9 @@ export default function ValuationTab({ ticker, onOpenInfo, onOpenValuationModels
                         </div>
                         <div className="flex items-baseline justify-between mt-1">
                           <span className="text-base font-extrabold text-emerald-900 tabular-nums">
-                            {formatMoney(valData.valuation_comparison.normalized.intrinsic_value_per_share)}
+                            {(valData.valuation_comparison.normalized.intrinsic_value_per_share ?? 0) > 0
+                              ? formatMoney(valData.valuation_comparison.normalized.intrinsic_value_per_share)
+                              : "N/M — modelo no aplicable"}
                           </span>
                           {valData.valuation_comparison.normalized.upside_pct != null && (
                             <span className="text-xs font-semibold text-emerald-700 tabular-nums">
