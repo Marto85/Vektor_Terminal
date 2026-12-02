@@ -118,8 +118,15 @@ export function findSwingPivots(candles, lookback = 5) {
   const alternating = [];
   for (const p of pivots) {
     const prev = alternating[alternating.length - 1];
-    if (!prev || prev.type !== p.type) {
+    if (!prev) {
       alternating.push(p);
+    } else if (prev.type !== p.type) {
+      // Garantizar alternancia geométrica real: un high debe superar al low previo y un low ser menor al high previo
+      if (p.type === 'high' && p.price > prev.price) {
+        alternating.push(p);
+      } else if (p.type === 'low' && p.price < prev.price) {
+        alternating.push(p);
+      }
     } else if (p.type === 'high' && p.price > prev.price) {
       alternating[alternating.length - 1] = p;
     } else if (p.type === 'low' && p.price < prev.price) {
@@ -147,8 +154,9 @@ export function analyzeVolumeBehavior(candles) {
     };
   }
 
+  const prior = candles.length > 1 ? candles.slice(-21, -1) : candles;
   const recent = candles.slice(-20);
-  const avgVol20 = recent.reduce((acc, c) => acc + (c.volume || 0), 0) / recent.length;
+  const avgVol20 = prior.reduce((acc, c) => acc + (c.volume || 0), 0) / prior.length;
   const last = candles[candles.length - 1];
   const lastVol = last.volume || 0;
   const rvol = avgVol20 > 0 ? lastVol / avgVol20 : 1;
@@ -368,7 +376,7 @@ function analyzeChartismMode(candles, pivots, volInfo) {
     .slice(0, 2);
 
   const supports = clusters
-    .filter((c) => c.level <= lastPrice)
+    .filter((c) => Number(c.level.toFixed(2)) < Number(lastPrice.toFixed(2)))
     .sort((a, b) => b.level - a.level)
     .slice(0, 2);
 
@@ -504,7 +512,7 @@ function analyzeElliottMode(candles, pivots, volInfo) {
     return {
       mode: 'elliott',
       title: 'Ondas de Elliott + Fibonacci',
-      verdict: 'Estructura insuficiente para conteo de ondas en esta escala.',
+      verdict: `Historial insuficiente (${candles.length} velas, ${recentPivots.length} pivotes) para conteo de ondas en esta escala.`,
       overlays: [],
       priceLines: [],
       markers: [],
@@ -512,7 +520,7 @@ function analyzeElliottMode(candles, pivots, volInfo) {
         methodology: 'Conteo estructural sobre pivotes mayores alternados y retrocesos de Fibonacci.',
         drawnElements: 'Se requieren al menos 4 pivotes mayores alternados; probá ampliar el rango temporal.',
         volumeValidation: volInfo.summary,
-        invalidation: 'N/A',
+        invalidation: 'N/A (historial insuficiente)',
       },
     };
   }
@@ -534,11 +542,18 @@ function analyzeElliottMode(candles, pivots, volInfo) {
     const w3Extends = isBullImpulse ? cand[3].price > cand[1].price : cand[3].price < cand[1].price;
     const w3NotShortest = w3Extends && !(w3 < w1 && w3 < w5);
     const w4NoOverlap = isBullImpulse ? cand[4].price > cand[1].price : cand[4].price < cand[1].price;
+    // Vigencia clásica de Elliott: si el precio ya superó la onda 5 sin corrección A-B-C completa, ese conteo quedó obsoleto
+    const wave5Exceeded = isBullImpulse ? lastPrice > cand[5].price * 1.005 : lastPrice < cand[5].price * 0.995;
 
-    if (w2Valid && w3NotShortest && w4NoOverlap) {
+    if (w2Valid && w3NotShortest && w4NoOverlap && !wave5Exceeded) {
       wavePivots = cand;
       foundValidImpulse = true;
-      structuralRuleNote = `Impulso ${isBullImpulse ? 'alcista' : 'bajista'} de 5 ondas (1-2-3-4-5) VÁLIDO: cumple las 3 reglas cardinales de Elliott (Onda 2 no perfora origen, Onda 3 supera Onda 1 y no es la más corta, y Onda 4 no invade Onda 1).`;
+      const barsSinceLast = candles.length - 1 - cand[5].index;
+      const staleNote =
+        barsSinceLast > 40
+          ? ` Conteo de referencia macro completado hace ${barsSinceLast} velas (fase de consolidación / corrección pendiente de confirmación).`
+          : '';
+      structuralRuleNote = `Impulso ${isBullImpulse ? 'alcista' : 'bajista'} de 5 ondas (1-2-3-4-5) VÁLIDO: cumple las 3 reglas cardinales de Elliott (Onda 2 no perfora origen, Onda 3 supera Onda 1 y no es la más corta, y Onda 4 no invade Onda 1).${staleNote}`;
 
       const sliceW3 = candles.slice(cand[2].index, cand[3].index + 1);
       const sliceW5 = candles.slice(cand[4].index, cand[5].index + 1);
@@ -567,12 +582,11 @@ function analyzeElliottMode(candles, pivots, volInfo) {
 
   const labels = wavePivots.length === 6 ? ['0', '1', '2', '3', '4', '5'] : ['0', 'A', 'B', 'C'];
 
-  // Anclar Fibonacci en el swing vigente completo (último tramo mayor que contiene o enmarca al precio actual)
-  const anchorPool = recentPivots.slice(-6);
-  const lowPivot = anchorPool.reduce((min, p) => (p.price < min.price ? p : min), anchorPool[0]);
-  const highPivot = anchorPool.reduce((max, p) => (p.price > max.price ? p : max), anchorPool[0]);
-  const effectiveLow = Math.min(lowPivot.price, lastPrice);
-  const effectiveHigh = Math.max(highPivot.price, lastPrice);
+  // Anclar Fibonacci directamente sobre los extremos de la poligonal vigente (wavePivots)
+  const lowPivot = wavePivots.reduce((min, p) => (p.price < min.price ? p : min), wavePivots[0]);
+  const highPivot = wavePivots.reduce((max, p) => (p.price > max.price ? p : max), wavePivots[0]);
+  const effectiveLow = lowPivot.price;
+  const effectiveHigh = highPivot.price;
   const diff = effectiveHigh - effectiveLow;
   const cycleIsUp = foundValidImpulse
     ? wavePivots[1].price > wavePivots[0].price
@@ -605,6 +619,13 @@ function analyzeElliottMode(candles, pivots, volInfo) {
 
   const brokenGolden =
     (cycleIsUp && lastPrice < fib618) || (!cycleIsUp && lastPrice > fib618);
+  const oppTarget = cycleIsUp ? Math.max(effectiveHigh, ext1272) : Math.min(effectiveLow, ext1272);
+  const oppText = cycleIsUp
+    ? `Confirmación / ruptura opuesta: superación de $${fmtPx(oppTarget)} (extensión 127.2% en $${ext1272}).`
+    : `Confirmación / ruptura opuesta: perforación de $${fmtPx(oppTarget)} (extensión 127.2% en $${ext1272}).`;
+  const invCore = brokenGolden
+    ? `Invalidación estructural: nivel áureo Fib 61.8% ($${fib618}) ya vulnerado; referencia final en origen (${labels[0]}) $${wavePivots[0].price.toFixed(pxDec)}.`
+    : `Invalidación estructural: quiebre de Fib 61.8% ($${fib618}) o del origen (${labels[0]}) en $${wavePivots[0].price.toFixed(pxDec)}.`;
 
   return {
     mode: 'elliott',
@@ -628,9 +649,7 @@ function analyzeElliottMode(candles, pivots, volInfo) {
         'Validación estricta de reglas cardinales de Elliott (no-perforación de Onda 2, extensión de Onda 3 y no-solapamiento de Onda 4) + retrocesos y extensiones de Fibonacci sobre el swing vigente.',
       drawnElements: `Poligonal (${labels.join('-')}) en violeta y ${fibDirectionText}: $${fib236} (23.6%), $${fib382} (38.2%), $${fib500} (50.0%), $${fib618} (61.8%), $${fib786} (78.6%) y extensiones $${ext1272} (127.2%) / $${ext1618} (161.8%). Precio actual: $${lastPrice.toFixed(pxDec)}.`,
       volumeValidation: volumeWaveNote,
-      invalidation: brokenGolden
-        ? `Nivel áureo Fib 61.8% (${fib618}) ya superado; referencia estructural final en origen (${labels[0]}) ${wavePivots[0].price.toFixed(pxDec)}.`
-        : `Quiebre del nivel áureo Fib 61.8% (${fib618}) o del origen (${labels[0]}) en ${wavePivots[0].price.toFixed(pxDec)}.`,
+      invalidation: `${invCore} | ${oppText}`,
     },
   };
 }

@@ -444,9 +444,24 @@ def get_quarterly_financials(ticker: str, db: Session = Depends(get_db)):
         raw_data = get_raw_financials(ticker, db, is_quarterly=True)
         financial_data = extract_quarterly_metrics(raw_data)
         reporting_currency = detect_reporting_currency(raw_data)
+        if reporting_currency != "USD":
+            from app.services.valuation_service import _lookup_fx_multiplier
+
+            fx_rate = _lookup_fx_multiplier(reporting_currency, "USD")
+            if fx_rate and fx_rate > 0 and fx_rate != 1.0:
+                for row in financial_data:
+                    m_name = str(row.get("Métrica") or "")
+                    if row.get("is_pct") or "Acciones" in m_name:
+                        continue
+                    for k, v in list(row.items()):
+                        if k not in ("Categoría", "Métrica", "is_pct", "is_sub") and isinstance(v, (int, float)):
+                            row[k] = round(float(v) * fx_rate, 2)
         return JSONResponse(
             content=financial_data,
-            headers={"X-Reporting-Currency": reporting_currency},
+            headers={
+                "X-Reporting-Currency": "USD",
+                "X-Original-Reporting-Currency": reporting_currency,
+            },
         )
 
     except ValueError as e:

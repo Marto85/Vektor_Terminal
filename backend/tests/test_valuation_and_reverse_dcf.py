@@ -16,6 +16,12 @@ def test_detect_sector_profile_routing():
     tech_profile = _detect_sector_profile({"sector": "Technology", "industry": "Software - Infrastructure", "sic": "7372"})
     assert tech_profile["profile"] == "standard"
 
+    visa_profile = _detect_sector_profile({"sector": "Financial Services", "industry": "Credit Services", "sic": None}, ticker_symbol="V")
+    assert visa_profile["profile"] == "standard"
+
+    blk_profile = _detect_sector_profile({"sector": "Financial Services", "industry": "Asset Management", "sic": None}, ticker_symbol="BLK")
+    assert blk_profile["profile"] == "standard"
+
 
 def test_reverse_dcf_corporate_consistency_with_forward_dcf():
     """

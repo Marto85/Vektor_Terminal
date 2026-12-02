@@ -19,3 +19,6 @@ dist/
 venv/
 .venv/
 __pycache__/
+
+# Salidas de auditoria local
+audit/out/

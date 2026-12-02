@@ -422,7 +422,10 @@ def detect_anomalies(
                         detail=(
                             f"El CapEx ({cutoff_label}: US$ {capex_curr:,.2f} MM, {capex_curr_pct:.1f}% de ventas) "
                             f"supera la línea base limpia ({capex_maint_pct:.1f}% de ventas). "
-                            f"Excedente de expansión: US$ {excess_capex_mm:,.2f} MM.{roic_note}{lease_note}"
+                            f"Excedente de expansión: US$ {excess_capex_mm:,.2f} MM.{roic_note}{lease_note} "
+                            f"Normalización gradual: en el escenario normalizado, el CapEx converge linealmente "
+                            f"desde el nivel actual hasta mantenimiento entre el Año 1 y el Año 5 para no asumir "
+                            f"crecimiento de ingresos sin reinversión inicial."
                         ),
                         evidence={
                             "capex_curr_pct": capex_curr_pct,
@@ -447,8 +450,8 @@ def detect_anomalies(
                     if rep_pfcf is not None and adj_pfcf is not None:
                         comparisons.append({
                             "metric": "P / FCF (LTM)",
-                            "reported": f"{rep_pfcf:.2f}x",
-                            "adjusted": f"{adj_pfcf:.2f}x",
+                            "reported": f"{rep_pfcf:.2f}x" if rep_pfcf > 0 else "N/M",
+                            "adjusted": f"{adj_pfcf:.2f}x" if adj_pfcf > 0 else "N/M",
                             "note": "Normalizando CapEx a tasa histórica limpia",
                         })
                     rep_evfcf = ltm_multiples.get("ev_fcf")
@@ -456,8 +459,8 @@ def detect_anomalies(
                     if rep_evfcf is not None and adj_evfcf is not None:
                         comparisons.append({
                             "metric": "EV / FCF (LTM)",
-                            "reported": f"{rep_evfcf:.2f}x",
-                            "adjusted": f"{adj_evfcf:.2f}x",
+                            "reported": f"{rep_evfcf:.2f}x" if rep_evfcf > 0 else "N/M",
+                            "adjusted": f"{adj_evfcf:.2f}x" if adj_evfcf > 0 else "N/M",
                             "note": "Normalizando CapEx a tasa histórica limpia",
                         })
 
@@ -608,8 +611,8 @@ def detect_anomalies(
                     if rep_ev_ebit is not None and adj_ev_ebit is not None:
                         comparisons.append({
                             "metric": "EV / EBIT (LTM)",
-                            "reported": f"{rep_ev_ebit:.2f}x",
-                            "adjusted": f"{adj_ev_ebit:.2f}x",
+                            "reported": f"{rep_ev_ebit:.2f}x" if rep_ev_ebit > 0 else "N/M",
+                            "adjusted": f"{adj_ev_ebit:.2f}x" if adj_ev_ebit > 0 else "N/M",
                             "note": f"Normalizando margen EBIT ({ebit_margin_pct:.1f}% → {normalized_ebit_margin_pct:.1f}%)",
                         })
                 elif gross_deteriorated or is_shrinking:
@@ -678,8 +681,8 @@ def detect_anomalies(
                 if rep_pe is not None and adj_pe is not None:
                     comparisons.append({
                         "metric": "P / E (LTM)",
-                        "reported": f"{rep_pe:.2f}x",
-                        "adjusted": f"{adj_pe:.2f}x",
+                        "reported": f"{rep_pe:.2f}x" if rep_pe > 0 else "N/M",
+                        "adjusted": f"{adj_pe:.2f}x" if adj_pe > 0 else "N/M",
                         "note": "Excluyendo impacto no operativo neto",
                     })
 
@@ -716,8 +719,8 @@ def detect_anomalies(
             if rep_pfcf is not None and adj_pfcf_sbc is not None:
                 comparisons.append({
                     "metric": "P / FCF (ex-SBC)",
-                    "reported": f"{rep_pfcf:.2f}x",
-                    "adjusted": f"{adj_pfcf_sbc:.2f}x",
+                    "reported": f"{rep_pfcf:.2f}x" if rep_pfcf > 0 else "N/M",
+                    "adjusted": f"{adj_pfcf_sbc:.2f}x" if adj_pfcf_sbc > 0 else "N/M",
                     "note": "Restando SBC como salida económica real",
                 })
 
@@ -880,31 +883,34 @@ def detect_anomalies(
                 enabled=False,
             )
 
-        # R12 PICO_CICLICO (10 años, protegido contra cambio de régimen por M&A/fusión)
+        # R12 PICO_CICLICO (10 años, protegido contra cambio de régimen por M&A/fusión o rampa estructural)
         hist_10y_margins = [
             (y, (get_m("Beneficio Operativo", y) / get_m("Ingresos Totales", y)) * 100.0)
             for y in valid_years[:-1]
             if get_m("Ingresos Totales", y) > 0 and get_m("Beneficio Operativo", y) != 0.0
         ][-10:]
-        if len(hist_10y_margins) >= 5:
-            # Si hubo un salto estructural sostenido por fusión/adquisición (ej. Linde/Praxair):
-            # o bien salto de ingresos >=35%, o bien TODOS los últimos 4 años están >= old_med + 3.5 pp.
+        if len(hist_10y_margins) >= 3:
+            is_structural_ramp = False
             if len(hist_10y_margins) >= 5:
                 old_med = float(median([v for _, v in hist_10y_margins[:-3]]))
                 recent_3_vals = [v for _, v in hist_10y_margins[-3:]]
                 recent_med = float(median(recent_3_vals))
-                all_recent_elevated = all(v >= old_med + 3.5 for v in recent_3_vals)
+                all_recent_elevated = all(v >= old_med + 3.0 for v in recent_3_vals)
                 has_ma_jump = any(
                     get_m("Ingresos Totales", valid_years[i - 1]) > 0
                     and (get_m("Ingresos Totales", valid_years[i]) / get_m("Ingresos Totales", valid_years[i - 1]) - 1.0) >= 0.35
                     for i in range(1, len(valid_years) - 1)
                 )
-                if (has_ma_jump and (recent_med - old_med) >= 4.0) or (all_recent_elevated and (recent_med - old_med) >= 4.0):
+                # Si los últimos 3 años consolidaron un nuevo escalón estructural y el año actual no es un pico aislado sobre ese escalón
+                if ((has_ma_jump and (recent_med - old_med) >= 3.5) or (all_recent_elevated and (recent_med - old_med) >= 3.5)) and ebit_margin_pct <= recent_med + 4.0:
+                    is_structural_ramp = True
                     hist_10y_margins = hist_10y_margins[-3:]
             med_10y_m = float(median([v for _, v in hist_10y_margins]))
             cyc_sectors = ("energy", "basic materials", "materials", "industrials", "semiconductor", "auto")
             is_cyc = any(k in (sector or "").lower() for k in cyc_sectors)
-            if ebit_margin_pct >= med_10y_m + 5.0 and (is_cyc or (med_10y_m > 0 and ebit_margin_pct >= med_10y_m * 1.45)):
+            prior_recent_max = max([v for _, v in hist_10y_margins[-2:]]) if len(hist_10y_margins) >= 2 else med_10y_m
+            is_isolated_spike = (ebit_margin_pct >= med_10y_m + 5.0) and (ebit_margin_pct >= prior_recent_max + 4.0 or is_cyc)
+            if not is_structural_ramp and is_isolated_spike and (is_cyc or (med_10y_m > 0 and ebit_margin_pct >= med_10y_m * 1.45)):
                 margin_classification = "cyclical_peak"
                 normalized_ebit_margin_pct = round(med_10y_m, 2)
                 _add_flag(

@@ -267,20 +267,26 @@ def build_peers_comparison(ticker_symbol: str, db: Session) -> dict[str, Any]:
     sector = str(classification.get("sector") or "")
     industry = str(classification.get("industry") or "")
     sic_desc = str(classification.get("sic_description") or "")
-    is_financial = any(
-        k in f"{sector} {industry} {sic_desc}".lower()
-        for k in ("financial", "bank", "depository", "insurance", "capital markets", "credit", "asset management")
-    )
-
     base_row = _extract_comparable_row(ticker_upper, db, is_base=True)
     if base_row is None:
         raise ValueError(f"No se encontraron datos de mercado suficientes para {ticker_upper}")
+
+    sector = sector or str(base_row.get("sector") or "")
+    industry = industry or str(base_row.get("industry") or "")
+    is_non_bank_fin = (
+        ticker_upper in {"V", "MA", "PYPL", "BLK", "SPGI", "MCO", "ICE", "CME", "NDAQ", "MSCI", "FDS"}
+        or any(k in industry.lower() for k in ("credit services", "payment", "asset management", "financial data", "stock exchanges"))
+    )
+    is_financial = not is_non_bank_fin and any(
+        k in f"{sector} {industry} {sic_desc}".lower()
+        for k in ("financial", "bank", "depository", "insurance", "capital markets")
+    )
 
     peer_tickers = _discover_peer_tickers(ticker_upper, sector, industry)[:4]
     peer_rows: list[dict[str, Any]] = []
     deadline = time.monotonic() + 8.0
     for p_tk in peer_tickers:
-        if len(peer_rows) >= 2 and time.monotonic() > deadline:
+        if len(peer_rows) >= 1 and time.monotonic() > deadline:
             break
         row = _extract_comparable_row(p_tk, db, is_base=False)
         if row is not None:

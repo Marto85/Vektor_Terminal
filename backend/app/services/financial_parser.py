@@ -211,14 +211,27 @@ def detect_reporting_currency(raw_facts: dict) -> str:
         "ProfitLoss",
         "CashAndCashEquivalentsAtCarryingValue",
     )
-    counts: dict[str, int] = {}
+    cutoff_year = datetime.now().year - 2
+    cutoff_date = f"{cutoff_year}-01-01"
+    recent_counts: dict[str, int] = {}
+    all_counts: dict[str, int] = {}
     for tag in probe_tags:
         tag_obj = gaap_data.get(tag)
         if isinstance(tag_obj, dict):
             units = tag_obj.get("units") or {}
             for uk, entries in units.items():
                 if isinstance(uk, str) and len(uk) == 3 and uk.isalpha() and isinstance(entries, list):
-                    counts[uk.upper()] = counts.get(uk.upper(), 0) + len(entries)
+                    ccy = uk.upper()
+                    all_counts[ccy] = all_counts.get(ccy, 0) + len(entries)
+                    recent_n = sum(
+                        1
+                        for e in entries
+                        if isinstance(e, dict)
+                        and (str(e.get("end") or "") >= cutoff_date or int(e.get("fy") or 0) >= cutoff_year)
+                    )
+                    if recent_n > 0:
+                        recent_counts[ccy] = recent_counts.get(ccy, 0) + recent_n
+    counts = recent_counts if recent_counts else all_counts
     if counts:
         # Priorizar la moneda con mayor cobertura de hechos (ej. TWD en 20-F de TSM vs pocas traducciones USD)
         best_ccy = max(counts.items(), key=lambda kv: kv[1])[0]
@@ -554,6 +567,11 @@ def extract_quarterly_metrics(raw_facts: dict) -> list:
     
     df = df.sort_values(by=["end", "filed"], kind="mergesort")
     df = df.drop_duplicates(subset=["Categoría", "Métrica", "Periodo"], keep="last")
+    present_cells: set[tuple[str, str]] = {
+        (str(r["Métrica"]), str(r["Periodo"]))
+        for _, r in df.iterrows()
+        if str(r.get("end") or "") != "" or str(r.get("filed") or "") != ""
+    }
     df_pivot = df.pivot(index=["Categoría", "Métrica"], columns="Periodo", values="Valor").reset_index()
     
     for y in target_years:
@@ -572,6 +590,7 @@ def extract_quarterly_metrics(raw_facts: dict) -> list:
                     curr_v = float(str(df_pivot.at[idx, p_k] or 0.0))
                     if curr_v == 0.0 and val != 0.0:
                         df_pivot.at[idx, p_k] = float(val)
+                        present_cells.add((m_name, str(p_k)))
 
     for y in target_years:
         fy_col = f"{y}-FY"
@@ -582,19 +601,32 @@ def extract_quarterly_metrics(raw_facts: dict) -> list:
         
         for idx, row in df_pivot.iterrows():
             cat = row['Categoría']
+            m_lbl = str(row.get("Métrica", ""))
             fy_val = float(str(df_pivot.at[idx, fy_col]))
             q1_val = float(str(df_pivot.at[idx, q1_col]))
             q2_val = float(str(df_pivot.at[idx, q2_col]))
             q3_val = float(str(df_pivot.at[idx, q3_col]))
             q4_val = float(str(df_pivot.at[idx, q4_col]))
             
-            if q4_val == 0.0 and fy_val != 0.0:
-                m_lbl = str(row.get("Métrica", ""))
+            if (m_lbl, q4_col) not in present_cells and q4_val == 0.0 and fy_val != 0.0:
                 if cat == "Balance de Situación" or "Acciones" in m_lbl or "BPA" in m_lbl:
                     df_pivot.at[idx, q4_col] = fy_val
-                elif q1_val != 0.0 and q2_val != 0.0 and q3_val != 0.0:
+                    present_cells.add((m_lbl, q4_col))
+                elif (
+                    (m_lbl, q1_col) in present_cells
+                    and (m_lbl, q2_col) in present_cells
+                    and (m_lbl, q3_col) in present_cells
+                    and q1_val != 0.0
+                    and q2_val != 0.0
+                    and q3_val != 0.0
+                ):
                     calc_q4 = fy_val - (q1_val + q2_val + q3_val)
+                    if m_lbl == "Ingresos Totales":
+                        avg_q123 = (q1_val + q2_val + q3_val) / 3.0
+                        if calc_q4 <= 0.0 or avg_q123 <= 0.0 or calc_q4 < 0.30 * avg_q123 or calc_q4 > 2.50 * avg_q123:
+                            continue
                     df_pivot.at[idx, q4_col] = calc_q4
+                    present_cells.add((m_lbl, q4_col))
 
     active_quarters = set()
     for fp in found_periods:
@@ -683,7 +715,7 @@ def extract_quarterly_metrics(raw_facts: dict) -> list:
                 r_dict = row.iloc[0].to_dict()
                 clean_dict = {"Categoría": r_dict["Categoría"], "Métrica": r_dict["Métrica"]}
                 for p in periods_range:
-                    clean_dict[p] = r_dict.get(p, 0.0)
+                    clean_dict[p] = r_dict.get(p, 0.0) if (metric, p) in present_cells else None
                 ordered_rows.append(clean_dict)
                 
                 if metric == "Ingresos Totales":
@@ -692,29 +724,41 @@ def extract_quarterly_metrics(raw_facts: dict) -> list:
                         idx_all = all_quarters.index(p)
                         if idx_all > 0:
                             prev_p = all_quarters[idx_all - 1]
-                            prev = get_val(metric, prev_p)
-                            curr = get_val(metric, p)
-                            pct_row[p] = 0.0 if curr == 0.0 else safe_div(curr - prev, prev) * 100
+                            if (metric, p) not in present_cells or (metric, prev_p) not in present_cells:
+                                pct_row[p] = None
+                            else:
+                                prev = get_val(metric, prev_p)
+                                curr = get_val(metric, p)
+                                pct_row[p] = None if curr == 0.0 or prev == 0.0 else safe_div(curr - prev, prev) * 100
                         else:
-                            pct_row[p] = 0.0
+                            pct_row[p] = None
                     ordered_rows.append(pct_row)
 
                 if metric == "Beneficio Bruto":
                     pct_row = {"Categoría": cat, "Métrica": "% Márgenes brutos", "is_pct": True, "is_sub": True}
                     for p in periods_range:
-                        pct_row[p] = safe_div(get_val(metric, p), get_val("Ingresos Totales", p)) * 100
+                        if (metric, p) not in present_cells or ("Ingresos Totales", p) not in present_cells:
+                            pct_row[p] = None
+                        else:
+                            pct_row[p] = safe_div(get_val(metric, p), get_val("Ingresos Totales", p)) * 100
                     ordered_rows.append(pct_row)
 
                 if metric == "Beneficio Operativo":
                     pct_row = {"Categoría": cat, "Métrica": "% Márgenes operativos", "is_pct": True, "is_sub": True}
                     for p in periods_range:
-                        pct_row[p] = safe_div(get_val(metric, p), get_val("Ingresos Totales", p)) * 100
+                        if (metric, p) not in present_cells or ("Ingresos Totales", p) not in present_cells:
+                            pct_row[p] = None
+                        else:
+                            pct_row[p] = safe_div(get_val(metric, p), get_val("Ingresos Totales", p)) * 100
                     ordered_rows.append(pct_row)
                     
                 if metric == "Flujo de caja libre (FCF)":
                     pct_row = {"Categoría": cat, "Métrica": "% Margen FCF", "is_pct": True, "is_sub": True}
                     for p in periods_range:
-                        pct_row[p] = safe_div(get_val(metric, p), get_val("Ingresos Totales", p)) * 100
+                        if (metric, p) not in present_cells or ("Ingresos Totales", p) not in present_cells:
+                            pct_row[p] = None
+                        else:
+                            pct_row[p] = safe_div(get_val(metric, p), get_val("Ingresos Totales", p)) * 100
                     ordered_rows.append(pct_row)
 
     for r in ordered_rows:

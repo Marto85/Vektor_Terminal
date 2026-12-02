@@ -240,11 +240,28 @@ def _safe_multiple(num: float | None, den: float | None) -> float | None:
     return round(val, 2)
 
 
+def _format_multiple_nm(val: float | None) -> str:
+    if val is None or val <= 0:
+        return "N/M"
+    return f"{val:.2f}x"
+
+
 _KNOWN_BANK_TICKERS = {
     "NU", "GGAL", "BMA", "BBAR", "SUPV", "ITUB", "BBD", "BSBR",
     "JPM", "BAC", "WFC", "C", "GS", "MS", "USB", "PNC", "TFC",
     "COF", "AXP", "SCHW", "SOFI", "ALLY",
 }
+_NON_BANK_FINANCIAL_TICKERS = {
+    "V", "MA", "PYPL", "BLK", "SPGI", "MCO", "ICE", "CME", "NDAQ", "MSCI", "FDS",
+}
+_NON_BANK_FINANCIAL_INDUSTRIES = (
+    "credit services",
+    "payment",
+    "asset management",
+    "financial data",
+    "stock exchanges",
+    "financial conglomerates",
+)
 _KNOWN_REIT_TICKERS = {
     "PLD", "AMT", "CCI", "EQIX", "SPG", "O", "PSA", "WELL", "DLR", "VICI", "AVB", "EQR",
 }
@@ -267,14 +284,20 @@ def _detect_sector_profile(classification: dict[str, Any], ticker_symbol: str = 
 
     is_reit = (ticker_u in _KNOWN_REIT_TICKERS) or (sic_int == 6798) or ("reit" in combined)
 
+    is_non_bank_fin = (
+        (ticker_u in _NON_BANK_FINANCIAL_TICKERS)
+        or any(k in industry for k in _NON_BANK_FINANCIAL_INDUSTRIES)
+    ) and (ticker_u not in _KNOWN_BANK_TICKERS)
+
     is_financial = (
         not is_reit
+        and not is_non_bank_fin
         and (
             (ticker_u in _KNOWN_BANK_TICKERS)
             or (sic_int is not None and 6000 <= sic_int <= 6499)
             or any(
                 k in combined
-                for k in ("financial", "bank", "depository", "insurance", "capital markets", "credit", "asset management")
+                for k in ("financial", "bank", "depository", "insurance", "capital markets")
             )
         )
     )
@@ -1258,6 +1281,15 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
     def get_m(metric: str, y: str) -> float:
         return lookup.get(metric, {}).get(y, 0.0)
 
+    if fallback_ebit_margin_pct == 15.0:
+        hist_margins_fb = [
+            (get_m("Beneficio Operativo", y) / get_m("Ingresos Totales", y)) * 100.0
+            for y in years_range
+            if get_m("Ingresos Totales", y) > 0 and get_m("Beneficio Operativo", y) != 0.0
+        ]
+        if hist_margins_fb:
+            fallback_ebit_margin_pct = round(float(median(hist_margins_fb)), 2)
+
     yearly_multiples: dict[str, dict[str, float | None]] = {}
     valid_years: list[str] = []
     roe_series: list[float] = []
@@ -1266,8 +1298,13 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
         rev = get_m("Ingresos Totales", y)
         gp = get_m("Beneficio Bruto", y)
         ebit = get_m("Beneficio Operativo", y)
-        if ebit == 0.0 and rev > 0 and fallback_ebit_margin_pct:
-            ebit = rev * (fallback_ebit_margin_pct / 100.0)
+        if ebit == 0.0 and rev > 0:
+            rd_y = get_m("Gastos de I+D", y)
+            sga_y = get_m("Gastos de Venta, Generales y Administrativos (SG&A)", y)
+            if gp != 0.0 and (rd_y != 0.0 or sga_y != 0.0):
+                ebit = gp - rd_y - sga_y
+            elif fallback_ebit_margin_pct:
+                ebit = rev * (fallback_ebit_margin_pct / 100.0)
 
         da = get_m("Depreciación y Amortización", y)
         ebitda = ebit + da if (ebit != 0.0 or da != 0.0) else 0.0

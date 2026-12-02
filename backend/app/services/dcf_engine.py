@@ -82,6 +82,7 @@ def _evaluate_dcf_price(params: dict[str, Any], include_details: bool = False) -
     last_margin = ebit_m0
     projections: list[dict[str, Any]] = []
 
+    capex_gradual = bool(params.get("capex_gradual_norm", False))
     g_mid = 0.5 * (g1 + g_term)
     for yr in range(1, horizon + 1):
         prev_rv = rv
@@ -92,11 +93,14 @@ def _evaluate_dcf_price(params: dict[str, Any], include_details: bool = False) -
                 g_yr = g1 + ((g_mid - g1) * (yr - 3)) / 2.0
             else:
                 g_yr = g_mid + ((g_term - g_mid) * (yr - 5)) / 5.0
-            # En horizonte 10Y: Etapa 1 (años 1-5) mantiene capex1, Etapa 2 (6-10) converge hacia capex_t
             if yr <= 5:
-                cx_yr = capex1
+                if capex_gradual:
+                    # Convergencia gradual (Opción B): año 1 paga CapEx actual y converge hacia mantenimiento en año 5
+                    cx_yr = capex1 + ((capex_t - capex1) * (yr - 1)) / 4.0
+                else:
+                    cx_yr = capex1
             else:
-                cx_yr = capex1 + ((capex_t - capex1) * (yr - 5)) / 5.0
+                cx_yr = capex_t if capex_gradual else capex1 + ((capex_t - capex1) * (yr - 5)) / 5.0
         else:
             g_yr = g1 if yr <= 3 else g1 + ((g_term - g1) * (yr - 3)) / 2.0
             cx_yr = capex1 + ((capex_t - capex1) * (yr - 1)) / 4.0
@@ -203,7 +207,7 @@ def _apply_flag_to_params(params: dict[str, Any], flag: dict[str, Any]) -> dict[
 
     if param_name == "capex_pct" and adj.get("to") is not None:
         to_val = float(adj["to"])
-        out["capex_stage1_pct"] = to_val
+        out["capex_gradual_norm"] = True
         out["capex_terminal_pct"] = min(float(out.get("capex_terminal_pct", to_val)), to_val)
     elif param_name == "ebit_margin_pct" and adj.get("to") is not None:
         out["target_ebit_margin_pct"] = float(adj["to"])

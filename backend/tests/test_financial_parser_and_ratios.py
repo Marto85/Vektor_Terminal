@@ -147,7 +147,7 @@ def test_extract_quarterly_does_not_dump_fy_into_q4_without_prior_quarters():
     }
     rows = extract_quarterly_metrics(raw)
     rev_row = next(r for r in rows if r["Métrica"] == "Ingresos Totales")
-    assert rev_row.get(f"{curr_y}-Q4", 0.0) == 0.0
+    assert rev_row.get(f"{curr_y}-Q4") is None
 
 
 def test_adr_share_normalization_only_applies_to_foreign_filers():
@@ -272,6 +272,33 @@ def test_detect_reporting_currency_falls_back_to_yf_currency():
 
     raw = {"facts": {}, "_yf_fallback": {"currency": "CAD", "annual": {}, "quarterly": {}}}
     assert detect_reporting_currency(raw) == "CAD"
+
+
+def test_detect_reporting_currency_prioritizes_recent_years_over_legacy_rub():
+    from app.services.financial_parser import detect_reporting_currency
+
+    curr_y = datetime.now().year
+    old_entries = [
+        {"fy": y, "fp": "FY", "form": "20-F", "end": f"{y}-12-31", "val": 1000}
+        for y in range(2015, 2022)
+    ]
+    recent_entries = [
+        {"fy": curr_y - 1, "fp": "FY", "form": "6-K", "end": f"{curr_y - 1}-12-31", "val": 500},
+        {"fy": curr_y, "fp": "Q1", "form": "6-K", "end": f"{curr_y}-03-31", "val": 150},
+    ]
+    raw = {
+        "facts": {
+            "us-gaap": {
+                "Revenues": {
+                    "units": {
+                        "RUB": old_entries,
+                        "USD": recent_entries,
+                    }
+                }
+            }
+        }
+    }
+    assert detect_reporting_currency(raw) == "USD"
 
 
 def test_sga_consolidates_ga_and_marketing_and_opex_closes_without_da():

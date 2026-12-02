@@ -73,6 +73,27 @@ def test_fixture_cyclical_10y_peak_margin_r12():
     assert res["normalized_ebit_margin_pct"] == pytest.approx(9.0, abs=0.5)
 
 
+def test_fixture_structural_ramp_does_not_trigger_r12():
+    years = [str(y) for y in range(2020, 2026)]
+    margins = [0.06, 0.06, 0.07, 0.12, 0.125, 0.13]  # salto estructural sostenido 3 años (tipo AMZN/LIN)
+    data = {
+        y: {
+            "Ingresos Totales": 500000.0 + idx * 40000.0,
+            "Beneficio Operativo": (500000.0 + idx * 40000.0) * margins[idx],
+            "Gastos de capital (CapEx)": 30000.0,
+            "Depreciación y Amortización": 28000.0,
+            "Efectivo de Operaciones (CFO)": 80000.0,
+            "Flujo de caja libre (FCF)": 50000.0,
+            "Beneficio Neto": 45000.0,
+            "Beneficio antes de Impuestos": 55000.0,
+            "Gasto por Impuesto a las Ganancias": 10000.0,
+        }
+        for idx, y in enumerate(years)
+    }
+    res = detect_anomalies(valid_years=years, get_m=_make_getter(data), sector="Consumer Cyclical", shares_mm=10000.0)
+    assert not any(f["canonical_code"] == "PICO_CICLICO" for f in res["flags"])
+
+
 def test_fixture_clean_company_no_false_positives():
     years = ["2021", "2022", "2023", "2024", "2025"]
     data = {
