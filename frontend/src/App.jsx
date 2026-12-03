@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   Home,
   Briefcase,
@@ -70,6 +71,33 @@ const PortfoliosCRMTab = lazy(() => import("./components/PortfoliosCRMTab"));
 
 const RECENT_STORAGE_KEY = "tf_recent_tickers_v1";
 
+const GLOBAL_TAB_PATHS = {
+  Inicio: "/",
+  Carteras: "/carteras",
+  Tablero: "/listas",
+  Screener: "/screener",
+  Comparador: "/comparador",
+  Modelos: "/modelos",
+  MacroLab: "/macro",
+  Argentina: "/argentina",
+  Tesis: "/tesis",
+};
+
+const PATH_TO_GLOBAL_TAB = Object.fromEntries(
+  Object.entries(GLOBAL_TAB_PATHS).map(([k, v]) => [v, k]),
+);
+
+const COMPANY_TAB_SLUGS = {
+  Resumen: "resumen",
+  Finanzas: "finanzas",
+  Valoracion: "valoracion",
+  Propiedad: "propiedad",
+};
+
+const SLUG_TO_COMPANY_TAB = Object.fromEntries(
+  Object.entries(COMPANY_TAB_SLUGS).map(([k, v]) => [v, k]),
+);
+
 const ROLE_BADGE_MAP = {
   superadmin: { label: "Superadmin", cls: "bg-purple-500/20 text-purple-300 border-purple-500/40" },
   advisor: { label: "Asesor", cls: "bg-orange-500/20 text-orange-300 border-orange-500/40" },
@@ -110,7 +138,11 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isFinancialsExpanded, setIsFinancialsExpanded] = useState(false);
 
+  const location = useLocation();
+  const navigate = useNavigate();
+
   const [activeSidebarTab, setActiveSidebarTab] = useState("Inicio");
+  const [valuationSubTab, setValuationSubTab] = useState("multiplos");
   const [tableroInitialSubView, setTableroInitialSubView] = useState("lists");
   const [activeContentTab, setActiveContentTab] = useState(
     "Cuenta de Resultados",
@@ -206,6 +238,8 @@ function App() {
     return () => document.removeEventListener("mousedown", handleOutside);
   }, [showAlertsPopover, showUserMenu]);
 
+  const executeSearchRef = useRef(null);
+
   useEffect(() => {
     return () => {
       if (searchDebounceRef.current) {
@@ -214,40 +248,53 @@ function App() {
     };
   }, []);
 
-  if (loadingAuth) {
-    return (
-      <div className="min-h-screen bg-[#1f242d] flex flex-col items-center justify-center text-gray-300 px-4 text-center">
-        <ServerWakeupBanner />
-        <Loader2 className="w-8 h-8 text-orange-500 animate-spin mb-3" />
-        <p className="text-xs font-medium tracking-wide">
-          Verificando sesión en VektorTerminal...
-        </p>
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      const path = (location.pathname || "/").toLowerCase().replace(/\/+$/, "") || "/";
+      const params = new URLSearchParams(location.search || "");
 
-  if (!isAuthenticated) {
-    if (unauthView === "landing" && !pendingResetToken) {
-      return (
-        <>
-          <ServerWakeupBanner />
-          <LandingPage
-            onGoToLogin={() => setUnauthView("login")}
-            onGoToRegister={() => setUnauthView("register")}
-          />
-        </>
-      );
-    }
-    return (
-      <>
-        <ServerWakeupBanner />
-        <LoginScreen
-          initialMode={unauthView === "register" ? "register" : "login"}
-          onBackToLanding={() => setUnauthView("landing")}
-        />
-      </>
-    );
-  }
+      const empMatch = location.pathname.match(/^\/empresa\/([^/]+)(?:\/([^/]+))?/i);
+      if (empMatch) {
+        const urlTicker = decodeURIComponent(empMatch[1]).toUpperCase();
+        const slug = (empMatch[2] || "resumen").toLowerCase();
+        const targetTab = SLUG_TO_COMPANY_TAB[slug] || "Resumen";
+        const sub = params.get("subtab");
+        if (targetTab === "Valoracion" && (sub === "multiplos" || sub === "modelos" || sub === "competidores")) {
+          setValuationSubTab(sub);
+        } else if (targetTab === "Valoracion" && !sub) {
+          setValuationSubTab("multiplos");
+        }
+        setActiveSidebarTab(targetTab);
+        if (urlTicker && (urlTicker !== currentTicker || !hasLoadedCompany)) {
+          setTickerInput(urlTicker);
+          executeSearchRef.current?.(urlTicker, period, false);
+        }
+        return;
+      }
+
+      if (path === "/modelos") {
+        if (hasLoadedCompany && currentTicker) {
+          setValuationSubTab("modelos");
+          setActiveSidebarTab("Valoracion");
+          navigate(`/empresa/${currentTicker}/valoracion?subtab=modelos`, { replace: true });
+        } else {
+          setActiveSidebarTab("Modelos");
+        }
+        return;
+      }
+
+      if (PATH_TO_GLOBAL_TAB[path]) {
+        setActiveSidebarTab(PATH_TO_GLOBAL_TAB[path]);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, location.pathname, location.search]);
 
   const openGlossary = (metricKey, formattedVal = null) => {
     const entry = getGlossaryEntry(metricKey);
@@ -279,7 +326,7 @@ function App() {
   const companyNavItems = [
     { id: "Resumen", name: "Resumen y noticias", icon: FileText },
     { id: "Finanzas", name: "Finanzas", icon: BarChart3 },
-    { id: "Valoracion", name: "Valoración", icon: PieChart },
+    { id: "Valoracion", name: "Valoración y Modelos", icon: PieChart },
     { id: "Propiedad", name: "Propiedad e Insiders", icon: Users },
   ];
 
@@ -341,6 +388,13 @@ function App() {
 
     if (switchToSummary) {
       setActiveSidebarTab("Resumen");
+      navigate(`/empresa/${upperTicker}/resumen`);
+    } else if (COMPANY_TAB_SLUGS[activeSidebarTab]) {
+      const subQ =
+        activeSidebarTab === "Valoracion" && valuationSubTab && valuationSubTab !== "multiplos"
+          ? `?subtab=${valuationSubTab}`
+          : "";
+      navigate(`/empresa/${upperTicker}/${COMPANY_TAB_SLUGS[activeSidebarTab]}${subQ}`);
     }
     mainScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
 
@@ -410,9 +464,31 @@ function App() {
     }
   };
 
-  const handleOpenCompanyTab = (tabId) => {
+  const navigateToTab = (tabId, opts = {}) => {
+    const nextSubTab = opts.subTab || valuationSubTab || "multiplos";
+    if (tabId === "Modelos" && hasLoadedCompany && currentTicker) {
+      setValuationSubTab("modelos");
+      setActiveSidebarTab("Valoracion");
+      setMobileMenuOpen(false);
+      navigate(`/empresa/${currentTicker}/valoracion?subtab=modelos`);
+      return;
+    }
+    if (opts.subTab) {
+      setValuationSubTab(opts.subTab);
+    }
     setActiveSidebarTab(tabId);
     setMobileMenuOpen(false);
+    if (COMPANY_TAB_SLUGS[tabId]) {
+      const sym = (opts.ticker || currentTicker || "AAPL").toUpperCase();
+      const subQ = tabId === "Valoracion" && nextSubTab !== "multiplos" ? `?subtab=${nextSubTab}` : "";
+      navigate(`/empresa/${sym}/${COMPANY_TAB_SLUGS[tabId]}${subQ}`);
+    } else if (GLOBAL_TAB_PATHS[tabId]) {
+      navigate(GLOBAL_TAB_PATHS[tabId]);
+    }
+  };
+
+  const handleOpenCompanyTab = (tabId) => {
+    navigateToTab(tabId);
     if (!hasLoadedCompany) {
       executeSearch(currentTicker, period, false);
     }
@@ -420,9 +496,47 @@ function App() {
 
   const handleOpenScreenerWithPreset = (presetId = "all") => {
     setScreenerPresetId(presetId);
-    setActiveSidebarTab("Screener");
-    setMobileMenuOpen(false);
+    navigateToTab("Screener");
   };
+
+  useEffect(() => {
+    executeSearchRef.current = executeSearch;
+  });
+
+  if (loadingAuth) {
+    return (
+      <div className="min-h-screen bg-[#1f242d] flex flex-col items-center justify-center text-gray-300 px-4 text-center">
+        <ServerWakeupBanner />
+        <Loader2 className="w-8 h-8 text-orange-500 animate-spin mb-3" />
+        <p className="text-xs font-medium tracking-wide">
+          Verificando sesión en VektorTerminal...
+        </p>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    if (unauthView === "landing" && !pendingResetToken) {
+      return (
+        <>
+          <ServerWakeupBanner />
+          <LandingPage
+            onGoToLogin={() => setUnauthView("login")}
+            onGoToRegister={() => setUnauthView("register")}
+          />
+        </>
+      );
+    }
+    return (
+      <>
+        <ServerWakeupBanner />
+        <LoginScreen
+          initialMode={unauthView === "register" ? "register" : "login"}
+          onBackToLanding={() => setUnauthView("landing")}
+        />
+      </>
+    );
+  }
 
   const handleStopScreenerSync = () => {
     screenerSyncCancelRef.current = true;
@@ -515,8 +629,7 @@ function App() {
 
   const handleOpenTablero = (sub = "lists") => {
     setTableroInitialSubView(sub);
-    setActiveSidebarTab("Tablero");
-    setMobileMenuOpen(false);
+    navigateToTab("Tablero");
   };
 
   const handleMarkNotifRead = async (notifId) => {
@@ -814,8 +927,7 @@ function App() {
                   } else if (item.id === "Tablero") {
                     handleOpenTablero("lists");
                   } else {
-                    setActiveSidebarTab(item.id);
-                    setMobileMenuOpen(false);
+                    navigateToTab(item.id);
                   }
                 }}
                 className={`w-full flex items-center ${sidebarCollapsed ? "justify-center px-2" : "justify-between px-3"} py-2 md:py-1.5 text-xs rounded transition-colors ${
@@ -910,7 +1022,7 @@ function App() {
           {!sidebarCollapsed && (
             <button
               type="button"
-              onClick={() => setActiveSidebarTab("Inicio")}
+              onClick={() => navigateToTab("Inicio")}
               title="Volver a Inicio y Mercado"
               className="flex items-center hover:opacity-90 transition-opacity cursor-pointer text-left"
             >
@@ -1041,7 +1153,7 @@ function App() {
             {screenerSyncState.running && (
               <button
                 type="button"
-                onClick={() => setActiveSidebarTab("Screener")}
+                onClick={() => navigateToTab("Screener")}
                 title="Sincronización de Screener en curso (clic para ver progreso)"
                 className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-500/15 border border-orange-500/40 text-orange-300 hover:bg-orange-500/25 text-[11px] font-medium cursor-pointer transition-colors"
               >
@@ -1388,7 +1500,7 @@ function App() {
             {activeSidebarTab === "Inicio" && (
               <HomeOverview
                 onSelectTicker={(sym) => executeSearch(sym, period, true)}
-                onNavigateTab={(tabId) => setActiveSidebarTab(tabId)}
+                onNavigateTab={(tabId) => navigateToTab(tabId)}
                 onOpenScreenerPreset={(presetId) =>
                   handleOpenScreenerWithPreset(presetId)
                 }
@@ -1823,17 +1935,24 @@ function App() {
               </div>
             )}
 
-            {/* PESTAÑA: VALORACIÓN */}
+            {/* PESTAÑA: VALORACIÓN Y MODELOS UNIFICADA */}
             {activeSidebarTab === "Valoracion" && (
               <ErrorBoundary key={`Valoracion-${currentTicker}`} compact>
                 <Suspense fallback={<TabFallback />}>
                   <ValuationTab
                     ticker={currentTicker}
                     onOpenInfo={openGlossary}
-                    onOpenValuationModels={(sym) => {
-                      setCurrentTicker(sym);
-                      setHasLoadedCompany(true);
-                      setActiveSidebarTab("Modelos");
+                    initialSubTab={valuationSubTab}
+                    onSubTabChange={(nextSub) => {
+                      setValuationSubTab(nextSub);
+                      const sym = (currentTicker || "AAPL").toUpperCase();
+                      const subQ = nextSub && nextSub !== "multiplos" ? `?subtab=${nextSub}` : "";
+                      navigate(`/empresa/${sym}/valoracion${subQ}`);
+                    }}
+                    recentTickers={recentTickers}
+                    onSelectGlobalTicker={(sym) => {
+                      executeSearch(sym, period, false);
+                      navigate(`/empresa/${sym.toUpperCase()}/valoracion?subtab=modelos`);
                     }}
                   />
                 </Suspense>
@@ -1849,7 +1968,7 @@ function App() {
               </ErrorBoundary>
             )}
 
-            {/* PESTAÑA: MODELOS DE VALUACIÓN (AUTOMÁTICO Y MANUAL) */}
+            {/* ALIAS STANDALONE: MODELOS DE VALUACIÓN (SOLO SI NO HAY EMPRESA CARGADA) */}
             {activeSidebarTab === "Modelos" && (
               <ErrorBoundary key="Modelos" compact>
                 <Suspense fallback={<TabFallback />}>
@@ -1858,8 +1977,13 @@ function App() {
                     recentTickers={recentTickers}
                     onOpenInfo={openGlossary}
                     onSelectGlobalTicker={(sym) => {
-                      setCurrentTicker(sym);
+                      const upper = sym.toUpperCase();
+                      setCurrentTicker(upper);
                       setHasLoadedCompany(true);
+                      setValuationSubTab("modelos");
+                      setActiveSidebarTab("Valoracion");
+                      executeSearch(upper, period, false);
+                      navigate(`/empresa/${upper}/valoracion?subtab=modelos`);
                     }}
                   />
                 </Suspense>
@@ -1939,7 +2063,7 @@ function App() {
         <nav className="md:hidden fixed bottom-0 inset-x-0 min-h-14 pb-[env(safe-area-inset-bottom)] bg-[#262b36] border-t border-gray-700 z-40 grid grid-cols-5 items-center text-[10px]">
           <button
             type="button"
-            onClick={() => setActiveSidebarTab("Inicio")}
+            onClick={() => navigateToTab("Inicio")}
             className={`flex flex-col items-center justify-center py-1 cursor-pointer ${
               activeSidebarTab === "Inicio" ? "text-orange-500 font-semibold" : "text-gray-400"
             }`}
@@ -1950,7 +2074,7 @@ function App() {
 
           <button
             type="button"
-            onClick={() => setActiveSidebarTab("Carteras")}
+            onClick={() => navigateToTab("Carteras")}
             className={`flex flex-col items-center justify-center py-1 cursor-pointer ${
               activeSidebarTab === "Carteras" ? "text-orange-500 font-semibold" : "text-gray-400"
             }`}

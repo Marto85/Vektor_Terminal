@@ -201,6 +201,9 @@ export default function ValuationModelsTab({
   recentTickers = [],
   onSelectGlobalTicker,
   onOpenInfo,
+  externalValData = null,
+  externalProfileData = null,
+  embedded = false,
 }) {
   const [selectedTicker, setSelectedTicker] = useState(
     initialTicker ? initialTicker.toUpperCase() : ""
@@ -358,8 +361,25 @@ export default function ValuationModelsTab({
   }, [selectedTicker, valData, workMode, enabledAdjustments, currentManualOverrides]);
 
   useEffect(() => {
-    if (!selectedTicker) return;
     let cancelled = false;
+    if (externalValData) {
+      Promise.resolve().then(() => {
+        if (cancelled) return;
+        const nextSym = initialTicker ? initialTicker.toUpperCase() : "";
+        if (nextSym && nextSym !== selectedTicker) {
+          setSelectedTicker(nextSym);
+        }
+        setValData(externalValData);
+        setProfileData(externalProfileData || null);
+        applyDefaultsFromPayload(externalValData, externalProfileData || null);
+        setLoading(false);
+        setError(null);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (!selectedTicker) return;
 
     const loadCompanyModelData = async () => {
       setLoading(true);
@@ -394,7 +414,7 @@ export default function ValuationModelsTab({
     return () => {
       cancelled = true;
     };
-  }, [selectedTicker]);
+  }, [initialTicker, selectedTicker, externalValData, externalProfileData]);
 
   const handleSearchChange = async (e) => {
     const val = e.target.value;
@@ -929,76 +949,92 @@ export default function ValuationModelsTab({
 
   return (
     <div className="space-y-5 text-xs">
-      {/* BARRA SUPERIOR: BUSCADOR DE EMPRESA + MODO AUTOMÁTICO VS MANUAL */}
+      {/* BARRA SUPERIOR: BUSCADOR DE EMPRESA (SOLO MODO STANDALONE) + MODO AUTOMÁTICO VS MANUAL */}
       <div className="bg-white border border-gray-200 rounded-xl shadow-sm p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-gray-900 text-orange-400 font-bold text-base flex items-center justify-center shrink-0">
-              {selectedTicker.charAt(0)}
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-gray-900">
-                  {selectedTicker}
-                </h2>
-                <span className="text-gray-500 font-medium">
-                  {profileData?.name || ""}
-                </span>
-                <span className="px-2 py-0.5 rounded bg-gray-100 border border-gray-200 text-[11px] font-semibold text-gray-700">
-                  {routing.label}
-                </span>
+          {!embedded ? (
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-gray-900 text-orange-400 font-bold text-base flex items-center justify-center shrink-0">
+                {selectedTicker.charAt(0)}
               </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-bold text-gray-900">
+                    {selectedTicker}
+                  </h2>
+                  <span className="text-gray-500 font-medium">
+                    {profileData?.name || ""}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-gray-100 border border-gray-200 text-[11px] font-semibold text-gray-700">
+                    {routing.label}
+                  </span>
+                </div>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  Cotización actual:{" "}
+                  <strong className="text-gray-900">
+                    {formatMoney(currentPrice)}
+                  </strong>{" "}
+                  · Consenso WS:{" "}
+                  <strong className="text-gray-800">
+                    {inp.target_price || profileData?.summary_metrics?.valuation?.target_price
+                      ? formatMoney(inp.target_price ?? profileData?.summary_metrics?.valuation?.target_price)
+                      : "-"}
+                  </strong>
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <h2 className="text-sm font-bold text-gray-900">
+                Modelos Intrínsecos y Simulación · {selectedTicker}
+              </h2>
               <p className="text-[11px] text-gray-500 mt-0.5">
                 Cotización actual:{" "}
-                <strong className="text-gray-900">
-                  {formatMoney(currentPrice)}
-                </strong>{" "}
-                · Consenso WS:{" "}
-                <strong className="text-gray-800">
-                  {inp.target_price || profileData?.summary_metrics?.valuation?.target_price
-                    ? formatMoney(inp.target_price ?? profileData?.summary_metrics?.valuation?.target_price)
-                    : "-"}
-                </strong>
+                <strong className="text-gray-900">{formatMoney(currentPrice)}</strong>
+                {" · "}
+                Elegí el método o pasá a Modo Manual para sensibilizar tus propios supuestos.
               </p>
             </div>
-          </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-3">
-            <div className="relative w-64">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-              <input
-                type="text"
-                value={searchInput}
-                onChange={handleSearchChange}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && searchInput.trim()) {
-                    handleChooseTicker(searchInput.trim());
-                  }
-                }}
-                onBlur={() => setShowDropdown(false)}
-                placeholder="Cambiar empresa (ej: NVDA, JPM)..."
-                className="w-full pl-8 pr-3 py-1.5 bg-gray-50 border border-gray-300 rounded-lg text-xs text-gray-900 focus:outline-none focus:bg-white focus:border-orange-500"
-              />
-              {showDropdown && searchResults.length > 0 && (
-                <div className="absolute top-full left-0 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-xl z-40 overflow-hidden">
-                  {searchResults.map((r, i) => (
-                    <div
-                      key={i}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => handleChooseTicker(r.ticker)}
-                      className="px-3 py-2 hover:bg-orange-50 cursor-pointer flex items-center justify-between text-xs border-b border-gray-100 last:border-0"
-                    >
-                      <span className="font-bold text-orange-600">
-                        {r.ticker}
-                      </span>
-                      <span className="text-gray-700 truncate mx-2 flex-1">
-                        {r.name}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            {!embedded && (
+              <div className="relative w-64">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input
+                  type="text"
+                  value={searchInput}
+                  onChange={handleSearchChange}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && searchInput.trim()) {
+                      handleChooseTicker(searchInput.trim());
+                    }
+                  }}
+                  onBlur={() => setShowDropdown(false)}
+                  placeholder="Cambiar empresa (ej: NVDA, JPM)..."
+                  className="w-full pl-8 pr-3 py-1.5 bg-gray-50 border border-gray-300 rounded-lg text-xs text-gray-900 focus:outline-none focus:bg-white focus:border-orange-500"
+                />
+                {showDropdown && searchResults.length > 0 && (
+                  <div className="absolute top-full left-0 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-xl z-40 overflow-hidden">
+                    {searchResults.map((r, i) => (
+                      <div
+                        key={i}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => handleChooseTicker(r.ticker)}
+                        className="px-3 py-2 hover:bg-orange-50 cursor-pointer flex items-center justify-between text-xs border-b border-gray-100 last:border-0"
+                      >
+                        <span className="font-bold text-orange-600">
+                          {r.ticker}
+                        </span>
+                        <span className="text-gray-700 truncate mx-2 flex-1">
+                          {r.name}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="inline-flex rounded-lg border border-gray-300 bg-gray-100 p-0.5">
               <button
@@ -1154,7 +1190,7 @@ export default function ValuationModelsTab({
                       <strong className={highDivergence ? "text-indigo-900" : "text-slate-900"}>
                         {highDivergence ? "Complemento clave recomendado (brecha amplia vs. mercado): " : "Complementá siempre con el DCF Inverso: "}
                       </strong>
-                      el modelo directo responde cuánto vale el activo bajo tus supuestos, pero es muy sensible al WACC, margen y tasa terminal. Revisá el <strong className="text-slate-900">DCF Inverso</strong> (en la pestaña <em>Valuación</em>) para ver qué crecimiento anual exacto está descontando hoy el precio de mercado y validar si esa exigencia es realista frente a su historia y consenso.
+                      el modelo directo responde cuánto vale el activo bajo tus supuestos, pero es muy sensible al WACC, margen y tasa terminal. Revisá el <strong className="text-slate-900">DCF Inverso</strong> ({embedded ? "justo debajo en esta misma vista" : "en Valoración y Modelos"}) para ver qué crecimiento anual exacto está descontando hoy el precio de mercado y validar si esa exigencia es realista frente a su historia y consenso.
                     </p>
                   </div>
                 </div>
