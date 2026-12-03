@@ -378,6 +378,45 @@ def process_ticker(api: Api, t: str, out: Path, args) -> dict[str, Any]:
     dups = find_dup_periods(fq)
     if dups:
         row["issues"].append({"sev": "P1", "code": "QUARTERS_DUP", "msg": ", ".join(dups)})
+
+    # Regresiones Fase A-B: trimestres duplicados por valor, EPS Q4 = anual, MCap vs shares*px, P/BV > 250
+    if isinstance(fq, list):
+        rev_q = next((r for r in fq if isinstance(r, dict) and r.get("Métrica") == "Ingresos Totales"), None)
+        if rev_q:
+            q_cols = sorted(k for k in rev_q.keys() if re.match(r"^\d{4}-Q[1-4]$", k))
+            for i in range(1, len(q_cols)):
+                v1, v2 = num(rev_q.get(q_cols[i - 1])), num(rev_q.get(q_cols[i]))
+                if v1 and v2 and abs(v1) > 1.0 and v1 == v2:
+                    row["issues"].append({"sev": "P0", "code": "DUP_QUARTER_REV",
+                                          "msg": f"{q_cols[i - 1]} == {q_cols[i]} ({v1})"})
+        if isinstance(fa, list):
+            eps_q = next((r for r in fq if isinstance(r, dict) and r.get("Métrica") == "BPA Diluido"), None)
+            eps_a = next((r for r in fa if isinstance(r, dict) and r.get("Métrica") == "BPA Diluido"), None)
+            if eps_q and eps_a:
+                for k, q4_v in eps_q.items():
+                    m_q4 = re.match(r"^(\d{4})-Q4$", k)
+                    if m_q4:
+                        yr = m_q4.group(1)
+                        fy_v = num(eps_a.get(yr))
+                        q4_n = num(q4_v)
+                        q1_n = num(eps_q.get(f"{yr}-Q1"))
+                        q2_n = num(eps_q.get(f"{yr}-Q2"))
+                        if fy_v and q4_n and abs(fy_v) > 0.05 and abs(q4_n - fy_v) < 0.02 and (q1_n or q2_n):
+                            row["issues"].append({"sev": "P0", "code": "Q4_ANNUAL_EPS_LEAK",
+                                                  "msg": f"{k}={q4_n} igual al anual {yr}={fy_v}"})
+    sm = pr.get("summary_metrics") if isinstance(pr, dict) else None
+    if isinstance(sm, dict):
+        cs = sm.get("capital_structure") or {}
+        vl = sm.get("valuation") or {}
+        px_p, sh_p, mc_p = num(pr.get("price")), num(cs.get("shares_out_mm")), num(cs.get("market_cap_mm"))
+        if px_p and sh_p and mc_p and px_p > 0 and sh_p > 0 and mc_p > 0:
+            calc_mc = px_p * sh_p
+            if abs(calc_mc - mc_p) / mc_p > 0.03:
+                row["issues"].append({"sev": "P1", "code": "MCAP_SHARES_MISMATCH",
+                                      "msg": f"px*sh={calc_mc:.1f} vs mcap={mc_p:.1f}"})
+        pb_v = num(vl.get("pb_ltm"))
+        if pb_v is not None and pb_v > 250:
+            row["issues"].append({"sev": "P0", "code": "PB_EXTREME", "msg": f"pb_ltm={pb_v} > 250"})
     row["quarterly_top_keys"] = sorted(fq.keys())[:30] if isinstance(fq, dict) else None
     row["peers_count"] = (len(peers.get("peers", [])) if isinstance(peers, dict) and isinstance(peers.get("peers"), list) else None)
 
