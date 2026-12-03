@@ -349,6 +349,9 @@ def extract_annual_metrics(raw_facts: dict) -> list:
                     if added_for_tag == 0:
                         continue
                     found_tag = True
+                    # Para Ingresos Totales, evaluar también Revenues/SalesRevenueNet por si ASC 606 excluye ingresos fintech (ej. MELI)
+                    if standard_name == "Ingresos Totales" and tag == "RevenueFromContractWithCustomerExcludingAssessedTax":
+                        continue
                     # Si SG&A tomó solo GeneralAndAdministrativeExpense, sumar SellingAndMarketingExpense si existe
                     if (
                         standard_name == "Gastos de Venta, Generales y Administrativos"
@@ -387,7 +390,7 @@ def extract_annual_metrics(raw_facts: dict) -> list:
     if df.empty:
         return []
     
-    df = df.sort_values(by=["end", "filed"], kind="mergesort")
+    df = df.sort_values(by=["end", "filed", "Valor"], kind="mergesort")
     df = df.drop_duplicates(subset=["Categoría", "Métrica", "Año"], keep="last")
     df_pivot = df.pivot(index=["Categoría", "Métrica"], columns="Año", values="Valor").reset_index()
     
@@ -676,6 +679,8 @@ def extract_quarterly_metrics(raw_facts: dict) -> list:
                     if added_for_tag == 0:
                         continue
                     found_tag = True
+                    if standard_name == "Ingresos Totales" and tag == "RevenueFromContractWithCustomerExcludingAssessedTax":
+                        continue
                     break
             
             if not found_tag:
@@ -693,7 +698,7 @@ def extract_quarterly_metrics(raw_facts: dict) -> list:
     if df.empty:
         return []
     
-    df = df.sort_values(by=["end", "filed"], kind="mergesort")
+    df = df.sort_values(by=["end", "filed", "Valor"], kind="mergesort")
     df = df.drop_duplicates(subset=["Categoría", "Métrica", "Periodo"], keep="last")
     present_cells: set[tuple[str, str]] = {
         (str(r["Métrica"]), str(r["Periodo"]))

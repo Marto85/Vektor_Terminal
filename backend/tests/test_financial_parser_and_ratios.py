@@ -501,3 +501,45 @@ def test_a2_resolve_shares_mm_multiclass_and_a3_consistent_currency_and_splits()
     # A4: SNDK-like 8:1 split adjustment for pre-split SEC filings
     factor = _split_factor_for_end_date("2026-07-03", {"2026-09-15": 8.0})
     assert factor == 8.0
+
+
+def test_b1_b2_bank_classifier_visa_vs_banks_and_b3_meli_revenues():
+    from app.core.yf_client import is_bank_or_depository, _build_summary_metrics
+    from app.services.ratios_calculator import _classify_sector_profile
+
+    # B1: Visa & BLK & PLD are NOT banks
+    assert is_bank_or_depository(ticker="V", sector="Financial Services", industry="Credit Services") is False
+    assert is_bank_or_depository(ticker="BLK", sector="Financial Services", industry="Asset Management") is False
+    assert is_bank_or_depository(ticker="PLD", sector="Real Estate", industry="REIT - Industrial") is False
+    assert _classify_sector_profile("Financial Services", "Credit Services", ticker="V")["profile"] != "financial"
+    # True banks ARE banks
+    assert is_bank_or_depository(ticker="NU", sector="Financial Services", industry="Banks - Regional") is True
+    assert is_bank_or_depository(ticker="JPM", sector="Financial Services", industry="Banks - Diversified") is True
+
+    # B2: True bank gets enterprise_value_mm=None and ev_to_sales_ltm=None in summary_metrics
+    bank_sum = _build_summary_metrics(
+        info={"symbol": "NU", "sector": "Financial Services", "industry": "Banks - Regional", "sharesOutstanding": 4_838_000_000, "totalDebt": 5_000_000_000, "totalCash": 14_000_000_000, "totalRevenue": 9_100_000_000},
+        price=12.50,
+        fx_rate=1.0,
+        sec_fundamentals={},
+    )
+    assert bank_sum["capital_structure"]["enterprise_value_mm"] is None
+    assert bank_sum["valuation"]["ev_to_sales_ltm"] is None
+
+    # B3: MELI-like ASC606 + Revenues selects consolidated Revenues (28893 > 20335)
+    curr_y = datetime.now().year - 1
+    raw_meli = {
+        "facts": {
+            "us-gaap": {
+                "RevenueFromContractWithCustomerExcludingAssessedTax": {
+                    "units": {"USD": [{"fy": curr_y, "fp": "FY", "form": "10-K", "start": f"{curr_y}-01-01", "end": f"{curr_y}-12-31", "filed": f"{curr_y + 1}-02-20", "val": 20_335_000_000}]}
+                },
+                "Revenues": {
+                    "units": {"USD": [{"fy": curr_y, "fp": "FY", "form": "10-K", "start": f"{curr_y}-01-01", "end": f"{curr_y}-12-31", "filed": f"{curr_y + 1}-02-20", "val": 28_893_000_000}]}
+                },
+            }
+        }
+    }
+    rows_meli = extract_annual_metrics(raw_meli)
+    rev_meli = next(r for r in rows_meli if r["Métrica"] == "Ingresos Totales")
+    assert rev_meli[str(curr_y)] == 28_893.0

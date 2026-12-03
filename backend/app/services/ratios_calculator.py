@@ -4,7 +4,12 @@ from sqlalchemy.orm import Session
 import yfinance as yf
 
 from app.models.database import CompanyData, CompanyMarketCache
-from app.core.yf_client import _lookup_fx_multiplier, get_cached_market_snapshot, resolve_shares_mm
+from app.core.yf_client import (
+    _lookup_fx_multiplier,
+    get_cached_market_snapshot,
+    is_bank_or_depository,
+    resolve_shares_mm,
+)
 from app.services.financial_parser import detect_reporting_currency
 
 
@@ -307,7 +312,7 @@ def calculate_ratios(financial_data: list, years_range: list) -> list:
     return financial_data
 
 
-def _classify_sector_profile(sector: str, industry: str, sic_code: str | None = None) -> dict[str, Any]:
+def _classify_sector_profile(sector: str, industry: str, sic_code: str | None = None, ticker: str = "") -> dict[str, Any]:
     sec_low = (sector or "").lower()
     ind_low = (industry or "").lower()
     combined = f"{sec_low} {ind_low}"
@@ -319,18 +324,17 @@ def _classify_sector_profile(sector: str, industry: str, sic_code: str | None = 
         except ValueError:
             sic_int = None
 
-    is_financial = (
-        (sic_int is not None and 6000 <= sic_int <= 6799)
-        or any(
-            k in combined
-            for k in ["financial", "bank", "depository", "insurance", "credit", "capital markets", "asset management", "reit", "real estate"]
-        )
-    )
+    is_reit = (sic_int == 6798) or ("reit" in combined) or ("real estate" in combined)
+    is_financial = is_bank_or_depository(ticker=ticker, sector=sector, industry=industry, sic_code=sic_code)
     is_manufacturing = (
-        (sic_int is not None and 1000 <= sic_int <= 3999)
-        or any(
-            k in combined
-            for k in ["industrial", "manufacturing", "auto", "aerospace", "machinery", "chemical", "basic materials", "metals", "semiconductor", "hardware", "consumer defensive", "consumer cyclical"]
+        not is_financial
+        and not is_reit
+        and (
+            (sic_int is not None and 1000 <= sic_int <= 3999)
+            or any(
+                k in combined
+                for k in ["industrial", "manufacturing", "auto", "aerospace", "machinery", "chemical", "basic materials", "metals", "semiconductor", "hardware", "consumer defensive", "consumer cyclical"]
+            )
         )
     )
 
@@ -616,7 +620,7 @@ def build_financial_health_report(
     mcap_mm = round(price_usd * shares_mm, 2) if (price_usd > 0 and shares_mm > 0) else cached_mcap
     mcap_local_mm = (mcap_mm / sec_fx_to_usd) if (mcap_mm > 0 and sec_fx_to_usd > 0) else mcap_mm
 
-    sector_info = _classify_sector_profile(sector, industry, sic_code=sic_code)
+    sector_info = _classify_sector_profile(sector, industry, sic_code=sic_code, ticker=ticker)
     display_sector = sector or (sector_info["label"] if sector_info["profile"] == "financial" else sic_desc_raw or "No especificado")
 
     # 1. PIOTROSKI F-SCORE (0 a 9 puntos)

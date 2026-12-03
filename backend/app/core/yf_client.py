@@ -962,6 +962,7 @@ def _extract_sec_fundamental_fallbacks(ticker_upper: str, db: Session) -> dict[s
 
     cash_raw_val = _val_usd("Efectivo y equivalentes", latest_yr)
     st_inv_val = _val_usd("Inversiones a corto plazo", latest_yr)
+    lt_inv_val = _val_usd("Inversiones a largo plazo", latest_yr)
     has_cash = (cash_raw_val is not None and cash_raw_val != 0.0) or (st_inv_val is not None and st_inv_val != 0.0)
     cash_mm = (cash_raw_val or 0.0) + (st_inv_val or 0.0)
 
@@ -1015,6 +1016,7 @@ def _extract_sec_fundamental_fallbacks(ticker_upper: str, db: Session) -> dict[s
         "sic_description": sic_desc,
         "shares_out_mm": round(shares_mm, 2) if shares_mm is not None else None,
         "total_cash_mm": round(cash_mm, 2) if has_cash else None,
+        "long_term_investments_mm": round(lt_inv_val, 2) if (lt_inv_val is not None and lt_inv_val > 0.0) else None,
         "total_debt_mm": round(debt_mm, 2) if has_debt else None,
         "revenue_mm": round(rev_curr, 2) if (rev_curr is not None and rev_curr != 0.0) else None,
         "gross_profit_mm": round(gp_curr, 2) if (gp_curr is not None and gp_curr != 0.0) else None,
@@ -1352,7 +1354,29 @@ def get_cached_estimates_and_guidance(ticker_symbol: str, db: Session) -> dict[s
         except Exception:
             pass
 
-    forward_eps = _to_float(info.get("forwardEps"), 2)
+    snap_price = float(snapshot.get("price") or 0.0)
+    ntm_eps_blended: float | None = None
+    if isinstance(eps_est, dict):
+        e0_d = eps_est.get("0y")
+        e1_d = eps_est.get("+1y") or eps_est.get("1y")
+        e0 = _to_float(e0_d.get("avg"), 4) if isinstance(e0_d, dict) else None
+        e1 = _to_float(e1_d.get("avg"), 4) if isinstance(e1_d, dict) else None
+        if e0 is not None and e1 is not None and e0 > 0 and e1 > 0:
+            fy_end_ts = info.get("lastFiscalYearEnd")
+            if fy_end_ts:
+                try:
+                    fy_end_dt = datetime.utcfromtimestamp(int(fy_end_ts))
+                    now_dt = datetime.utcnow()
+                    next_fy_end = datetime(now_dt.year, fy_end_dt.month, min(fy_end_dt.day, 28))
+                    if next_fy_end <= now_dt:
+                        next_fy_end = datetime(now_dt.year + 1, fy_end_dt.month, min(fy_end_dt.day, 28))
+                    months_rem = max(0.0, min(12.0, (next_fy_end - now_dt).days / 30.4375))
+                    w0 = months_rem / 12.0
+                    ntm_eps_blended = round(w0 * e0 + (1.0 - w0) * e1, 4)
+                except Exception:
+                    ntm_eps_blended = None
+
+    forward_eps = ntm_eps_blended if ntm_eps_blended is not None else _to_float(info.get("forwardEps"), 2)
     if forward_eps is None and isinstance(eps_est, dict):
         for col_k in ("+1y", "1y", "0y"):
             col_d = eps_est.get(col_k)
@@ -1360,10 +1384,12 @@ def get_cached_estimates_and_guidance(ticker_symbol: str, db: Session) -> dict[s
                 forward_eps = _to_float(col_d.get("avg"), 2)
                 if forward_eps is not None:
                     break
-    snap_price = float(snapshot.get("price") or 0.0)
-    forward_pe = _to_float(info.get("forwardPE"), 2)
-    if forward_pe is None and snap_price > 0 and forward_eps and forward_eps > 0:
-        forward_pe = round(snap_price / forward_eps, 2)
+    if ntm_eps_blended is not None and snap_price > 0 and ntm_eps_blended > 0:
+        forward_pe = round(snap_price / ntm_eps_blended, 2)
+    else:
+        forward_pe = _to_float(info.get("forwardPE"), 2)
+        if forward_pe is None and snap_price > 0 and forward_eps and forward_eps > 0:
+            forward_pe = round(snap_price / forward_eps, 2)
 
     sec_8k_filings = _fetch_sec_8k_item_202(cik_str)
 
@@ -1407,6 +1433,68 @@ def get_cached_estimates_and_guidance(ticker_symbol: str, db: Session) -> dict[s
         db.rollback()
 
     return payload
+
+
+_KNOWN_BANK_TICKERS = {
+    "NU", "GGAL", "BMA", "BBAR", "SUPV", "ITUB", "BBD", "BSBR",
+    "JPM", "BAC", "WFC", "C", "GS", "MS", "USB", "PNC", "TFC",
+    "COF", "AXP", "SCHW", "SOFI", "ALLY",
+}
+_NON_BANK_FINANCIAL_TICKERS = {
+    "V", "MA", "PYPL", "BLK", "SPGI", "MCO", "ICE", "CME", "NDAQ", "MSCI", "FDS",
+}
+_NON_BANK_FINANCIAL_INDUSTRIES = (
+    "credit services",
+    "payment",
+    "asset management",
+    "financial data",
+    "stock exchanges",
+    "financial conglomerates",
+)
+_KNOWN_REIT_TICKERS = {
+    "PLD", "AMT", "CCI", "EQIX", "SPG", "O", "PSA", "WELL", "DLR", "VICI", "AVB", "EQR",
+}
+
+
+def is_bank_or_depository(
+    ticker: str = "",
+    sector: str = "",
+    industry: str = "",
+    sic_description: str = "",
+    sic_code: str | int | None = None,
+) -> bool:
+    """Clasificador único de bancos/aseguradoras (excluye redes de pago como V/MA, asset managers como BLK y REITs)."""
+    ticker_u = (ticker or "").upper()
+    sec_low = (sector or "").lower()
+    ind_low = (industry or "").lower()
+    sic_low = (sic_description or "").lower()
+    combined = f"{sec_low} {ind_low} {sic_low}"
+
+    sic_int: int | None = None
+    if sic_code is not None:
+        try:
+            sic_int = int(str(sic_code).strip())
+        except ValueError:
+            sic_int = None
+
+    is_reit = (ticker_u in _KNOWN_REIT_TICKERS) or (sic_int == 6798) or ("reit" in combined) or ("real estate" in combined)
+    if is_reit:
+        return False
+
+    is_non_bank_fin = (
+        (ticker_u in _NON_BANK_FINANCIAL_TICKERS)
+        or any(k in ind_low or k in sic_low for k in _NON_BANK_FINANCIAL_INDUSTRIES)
+    ) and (ticker_u not in _KNOWN_BANK_TICKERS)
+    if is_non_bank_fin:
+        return False
+
+    if ticker_u in _KNOWN_BANK_TICKERS:
+        return True
+    if sic_int is not None and 6000 <= sic_int <= 6499:
+        return True
+    if any(k in combined for k in ("bank", "depository", "insurance", "credit union", "savings institution")):
+        return True
+    return ("financial" in sec_low) and not ind_low
 
 
 def resolve_shares_mm(
@@ -1607,13 +1695,29 @@ def _build_summary_metrics(
             if invested_capital > 0:
                 roic_pct = round((nopat_mm / invested_capital) * 100.0, 1)
 
-    sector_str = str(info.get("sector") or sec.get("sic_description") or "").lower()
-    is_bank_sector = any(k in sector_str for k in ("financial", "bank", "depository", "insurance"))
+    is_bank_sector = is_bank_or_depository(
+        ticker=str(info.get("symbol") or ""),
+        sector=str(info.get("sector") or ""),
+        industry=str(info.get("industry") or ""),
+        sic_description=str(sec.get("sic_description") or ""),
+        sic_code=sec.get("sic"),
+    )
+    ev_out = None if is_bank_sector else ev_mm
+    ev_to_sales_out = None if is_bank_sector else ev_to_sales_ltm
+    ev_to_gross_profit_out = None if is_bank_sector else ev_to_gross_profit_ltm
     gross_margin_out = None if is_bank_sector else gross_margin_yf
     ebitda_margin_out = None if is_bank_sector else ebitda_margin_pct
     roic_out = None if is_bank_sector else roic_pct
     net_debt_to_ebitda_out = None if is_bank_sector else net_debt_to_ebitda
     ev_to_ebitda_out = None if (is_bank_sector or (ev_to_ebitda_ltm is not None and ev_to_ebitda_ltm <= 0)) else ev_to_ebitda_ltm
+
+    lt_inv_mm = _to_float(sec.get("long_term_investments_mm"), 2)
+    net_debt_adjusted_mm: float | None = None
+    ev_adjusted_mm: float | None = None
+    if not is_bank_sector and lt_inv_mm is not None and lt_inv_mm > 0 and net_debt_mm is not None:
+        net_debt_adjusted_mm = round(net_debt_mm - lt_inv_mm, 2)
+        if market_cap_mm is not None:
+            ev_adjusted_mm = round(market_cap_mm + net_debt_adjusted_mm, 2)
 
     raw_div_rate = info.get("dividendRate")
     raw_trailing_dy = info.get("trailingAnnualDividendYield")
@@ -1662,9 +1766,11 @@ def _build_summary_metrics(
         },
         "capital_structure": {
             "market_cap_mm": market_cap_mm,
-            "enterprise_value_mm": ev_mm,
+            "enterprise_value_mm": ev_out,
             "shares_out_mm": shares_mm,
             "net_debt_mm": net_debt_mm,
+            "net_debt_adjusted_mm": net_debt_adjusted_mm,
+            "enterprise_value_adjusted_mm": ev_adjusted_mm,
             "net_debt_to_ebitda": net_debt_to_ebitda_out,
         },
         "efficiency": {
@@ -1685,9 +1791,9 @@ def _build_summary_metrics(
         },
         "valuation": {
             "target_price": _to_float(info.get("targetMeanPrice")),
-            "ev_to_sales_ltm": ev_to_sales_ltm,
+            "ev_to_sales_ltm": ev_to_sales_out,
             "ev_to_ebitda_ltm": ev_to_ebitda_out,
-            "ev_to_gross_profit_ltm": ev_to_gross_profit_ltm,
+            "ev_to_gross_profit_ltm": ev_to_gross_profit_out,
             "pe_ltm": pe_ltm,
             "pe_ntm": pe_ntm,
             "pb_ltm": pb_ltm,
