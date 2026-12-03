@@ -158,7 +158,39 @@ export function analyzeVolumeBehavior(candles) {
   const recent = candles.slice(-20);
   const avgVol20 = prior.reduce((acc, c) => acc + (c.volume || 0), 0) / prior.length;
   const last = candles[candles.length - 1];
-  const lastVol = last.volume || 0;
+  const rawLastVol = last.volume || 0;
+
+  // Prorrateo de vela diaria en curso si la sesión regular US (09:30–16:00 ET) está abierta
+  let lastVol = rawLastVol;
+  let isProratedSession = false;
+  if (typeof last?.time === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(last.time)) {
+    try {
+      const now = new Date();
+      const nyParts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/New_York',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).formatToParts(now);
+      const getP = (t) => nyParts.find((p) => p.type === t)?.value || '';
+      const nyDate = `${getP('year')}-${getP('month')}-${getP('day')}`;
+      if (last.time === nyDate) {
+        const nyMin = Number(getP('hour')) * 60 + Number(getP('minute'));
+        const elapsedMin = nyMin - (9 * 60 + 30);
+        if (elapsedMin > 0 && elapsedMin < 390) {
+          const frac = Math.max(0.1, elapsedMin / 390);
+          lastVol = rawLastVol / frac;
+          isProratedSession = true;
+        }
+      }
+    } catch {
+      // Fallback sin prorrateo si Intl no soporta timeZone
+    }
+  }
+
   const rvol = avgVol20 > 0 ? lastVol / avgVol20 : 1;
 
   let upVolSum = 0;
@@ -201,12 +233,13 @@ export function analyzeVolumeBehavior(candles) {
       ? 'Predomina distribución (OBV decreciente y mayor volumen en ruedas bajistas).'
       : 'Flujo de volumen equilibrado (sin dominancia clara de acumulación ni distribución en 20 velas).';
 
+  const proratedTag = isProratedSession ? ' (prorrateado por rueda en curso)' : '';
   const rvolText =
     rvol >= 1.5
-      ? `Expansión fuerte de volumen en la última vela (RVOL ${rvol.toFixed(2)}x).`
+      ? `Expansión fuerte de volumen en la última vela${proratedTag} (RVOL ${rvol.toFixed(2)}x).`
       : rvol <= 0.7
-      ? `Volumen retraído en la última vela (RVOL ${rvol.toFixed(2)}x).`
-      : `Volumen normal respecto a su media de 20 ruedas (RVOL ${rvol.toFixed(2)}x).`;
+      ? `Volumen retraído en la última vela${proratedTag} (RVOL ${rvol.toFixed(2)}x).`
+      : `Volumen normal respecto a su media de 20 ruedas${proratedTag} (RVOL ${rvol.toFixed(2)}x).`;
 
   return {
     rvol,
@@ -585,12 +618,25 @@ function analyzeElliottMode(candles, pivots, volInfo) {
   // Anclar Fibonacci directamente sobre los extremos de la poligonal vigente (wavePivots)
   const lowPivot = wavePivots.reduce((min, p) => (p.price < min.price ? p : min), wavePivots[0]);
   const highPivot = wavePivots.reduce((max, p) => (p.price > max.price ? p : max), wavePivots[0]);
-  const effectiveLow = lowPivot.price;
-  const effectiveHigh = highPivot.price;
-  const diff = effectiveHigh - effectiveLow;
+  let effectiveLow = lowPivot.price;
+  let effectiveHigh = highPivot.price;
   const cycleIsUp = foundValidImpulse
     ? wavePivots[1].price > wavePivots[0].price
     : wavePivots[wavePivots.length - 1].price > wavePivots[0].price;
+  const priceOutsideSwing = lastPrice > effectiveHigh || lastPrice < effectiveLow;
+  if (lastPrice > effectiveHigh) effectiveHigh = lastPrice;
+  if (lastPrice < effectiveLow) effectiveLow = lastPrice;
+  const diff = effectiveHigh - effectiveLow;
+
+  const lastWavePivot = wavePivots[wavePivots.length - 1];
+  const lastWaveIdx = candles.findIndex((c) => c.time === lastWavePivot?.time);
+  const barsSinceLastPivot = lastWaveIdx >= 0 ? candles.length - 1 - lastWaveIdx : 0;
+  if (barsSinceLastPivot > 45) {
+    structuralRuleNote = `${structuralRuleNote} (Conteo histórico: último pivote confirmado hace ${barsSinceLastPivot} velas; pendiente de nuevo pivote.)`;
+  }
+  if (priceOutsideSwing) {
+    structuralRuleNote = `${structuralRuleNote} (Tramo en extensión: precio actual reancla el extremo del swing Fibonacci.)`;
+  }
 
   const fib236 = fmtPx(cycleIsUp ? effectiveHigh - diff * 0.236 : effectiveLow + diff * 0.236);
   const fib382 = fmtPx(cycleIsUp ? effectiveHigh - diff * 0.382 : effectiveLow + diff * 0.382);
@@ -735,12 +781,17 @@ function analyzeMomentumMode(candles, pivots, volInfo) {
   }
 
   const isBearBias = hasBearDiv && divNotes.length === 1;
-  const stopPrice = lastAtr
-    ? Number((isBearBias ? lastPrice + 2 * lastAtr : lastPrice - 2 * lastAtr).toFixed(2))
-    : null;
-  const targetPrice = lastAtr
-    ? Number((isBearBias ? lastPrice - 3 * lastAtr : lastPrice + 3 * lastAtr).toFixed(2))
-    : null;
+  let stopPrice = null;
+  let targetPrice = null;
+  if (lastAtr) {
+    const rawStop = isBearBias ? lastPrice + 2 * lastAtr : Math.max(0.01, lastPrice - 2 * lastAtr);
+    stopPrice = Number(rawStop.toFixed(2));
+    const riskDist = Math.abs(lastPrice - stopPrice);
+    const rawTarget = isBearBias
+      ? Math.max(0.01, lastPrice - 1.5 * riskDist)
+      : lastPrice + 1.5 * riskDist;
+    targetPrice = Number(rawTarget.toFixed(2));
+  }
 
   const atrNote = stopPrice
     ? `Stop técnico ${isBearBias ? 'bajista (+2x ATR)' : 'sugerido (-2x ATR)'} en $${stopPrice} y Objetivo en $${targetPrice} (${isBearBias ? '-3x' : '+3x'} ATR, ratio riesgo/beneficio 1:1.5).`
@@ -776,8 +827,25 @@ function analyzeMomentumMode(candles, pivots, volInfo) {
  * Punto de entrada principal para evaluar el enfoque técnico seleccionado.
  */
 export function runTechnicalAnalysisMode(candles, mode, options = {}) {
-  if (!mode || mode === 'none' || !Array.isArray(candles) || candles.length < 15) {
+  if (!mode || mode === 'none') {
     return null;
+  }
+  if (!Array.isArray(candles) || candles.length < 15) {
+    return {
+      mode,
+      insufficientHistory: true,
+      title: 'Historial insuficiente',
+      verdict: `Historial insuficiente (${Array.isArray(candles) ? candles.length : 0} velas; mínimo requerido: 15) para trazar este enfoque técnico en el marco temporal seleccionado.`,
+      overlays: [],
+      priceLines: [],
+      markers: [],
+      explanation: {
+        methodology: 'Se requieren al menos 15 velas cerradas para calcular pivotes, indicadores y niveles técnicos.',
+        drawnElements: 'Sin trazados disponibles para este marco temporal.',
+        volumeValidation: 'Historial insuficiente.',
+        invalidation: 'Cambiar a un marco temporal con mayor historial (ej. 1D o 1 Sem).',
+      },
+    };
   }
 
   const parsedLive = Number(options?.livePrice);

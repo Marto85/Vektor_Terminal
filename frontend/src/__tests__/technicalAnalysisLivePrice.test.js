@@ -50,4 +50,26 @@ describe('runTechnicalAnalysisMode livePrice sync', () => {
       if (pl.title.startsWith('S')) expect(pl.price).toBeLessThanOrEqual(100);
     }
   });
+
+  it('D4: mantiene ratio exacto 1:1.5 en Stop/Objetivo ATR y D5: informa historial insuficiente', () => {
+    const startMs = Date.UTC(2026, 0, 1);
+    const candles = Array.from({ length: 40 }, (_, i) => {
+      const base = 7.35 + Math.sin(i / 3) * 0.25;
+      const dt = new Date(startMs + i * 86_400_000).toISOString().slice(0, 10);
+      return { time: dt, open: base - 0.05, high: base + 0.12, low: base - 0.12, close: base, volume: 1_000_000 };
+    });
+    const lastClose = candles[candles.length - 1].close;
+    const mom = runTechnicalAnalysisMode(candles, 'momentum');
+    expect(mom).not.toBeNull();
+    const stopLine = mom.priceLines.find((l) => l.title.includes('Stop'));
+    const targetLine = mom.priceLines.find((l) => l.title.includes('Objetivo'));
+    expect(stopLine && targetLine).toBeTruthy();
+    const ratio = Math.abs(targetLine.price - lastClose) / Math.abs(lastClose - stopLine.price);
+    expect(ratio).toBeCloseTo(1.5, 1);
+
+    const shortRes = runTechnicalAnalysisMode(candles.slice(0, 8), 'elliott');
+    expect(shortRes).not.toBeNull();
+    expect(shortRes.insufficientHistory).toBe(true);
+    expect(shortRes.verdict).toContain('Historial insuficiente');
+  });
 });
