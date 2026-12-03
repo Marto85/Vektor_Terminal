@@ -888,13 +888,15 @@ def detect_anomalies(
                 enabled=False,
             )
 
-        # R12 PICO_CICLICO (10 años, protegido contra cambio de régimen por M&A/fusión o rampa estructural)
+        # R12 PICO_CICLICO (10 años, protegido contra cambio de régimen por M&A/fusión o rampa estructural sostenida)
         hist_10y_margins = [
             (y, (get_m("Beneficio Operativo", y) / get_m("Ingresos Totales", y)) * 100.0)
             for y in valid_years[:-1]
             if get_m("Ingresos Totales", y) > 0 and get_m("Beneficio Operativo", y) != 0.0
         ][-10:]
         if len(hist_10y_margins) >= 3:
+            cyc_sectors = ("energy", "basic materials", "materials", "industrials", "semiconductor", "auto")
+            is_cyc = any(k in (sector or "").lower() for k in cyc_sectors)
             is_structural_ramp = False
             if len(hist_10y_margins) >= 5:
                 old_med = float(median([v for _, v in hist_10y_margins[:-3]]))
@@ -906,16 +908,23 @@ def detect_anomalies(
                     and (get_m("Ingresos Totales", valid_years[i]) / get_m("Ingresos Totales", valid_years[i - 1]) - 1.0) >= 0.35
                     for i in range(1, len(valid_years) - 1)
                 )
-                # Si los últimos 3 años consolidaron un nuevo escalón estructural y el año actual no es un pico aislado sobre ese escalón
                 if ((has_ma_jump and (recent_med - old_med) >= 3.5) or (all_recent_elevated and (recent_med - old_med) >= 3.5)) and ebit_margin_pct <= recent_med + 4.0:
                     is_structural_ramp = True
                     hist_10y_margins = hist_10y_margins[-3:]
+
+            # Rampa sostenida de 3-5 años (ej. LIN, AMD, LLY, AMZN) vs pico aislado cíclico (ej. MU, YPF)
+            vals_with_curr = [v for _, v in hist_10y_margins[-3:]] + [ebit_margin_pct]
+            is_steady_ramp = (
+                len(vals_with_curr) >= 4
+                and all(vals_with_curr[i] >= vals_with_curr[i - 1] - 1.5 for i in range(1, len(vals_with_curr)))
+                and (vals_with_curr[-2] >= vals_with_curr[0] + 3.0)
+                and not (is_cyc and ebit_margin_pct >= 55.0)
+            )
+
             med_10y_m = float(median([v for _, v in hist_10y_margins]))
-            cyc_sectors = ("energy", "basic materials", "materials", "industrials", "semiconductor", "auto")
-            is_cyc = any(k in (sector or "").lower() for k in cyc_sectors)
             prior_recent_max = max([v for _, v in hist_10y_margins[-2:]]) if len(hist_10y_margins) >= 2 else med_10y_m
             is_isolated_spike = (ebit_margin_pct >= med_10y_m + 5.0) and (ebit_margin_pct >= prior_recent_max + 4.0 or is_cyc)
-            if not is_structural_ramp and is_isolated_spike and (is_cyc or (med_10y_m > 0 and ebit_margin_pct >= med_10y_m * 1.45)):
+            if not is_structural_ramp and not is_steady_ramp and is_isolated_spike and (is_cyc or (med_10y_m > 0 and ebit_margin_pct >= med_10y_m * 1.45)):
                 margin_classification = "cyclical_peak"
                 normalized_ebit_margin_pct = round(med_10y_m, 2)
                 _add_flag(

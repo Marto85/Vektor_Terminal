@@ -144,10 +144,21 @@ def _evaluate_dcf_price(params: dict[str, Any], include_details: bool = False) -
     eq_val = pv_fcf + pv_tv - net_debt
     intrinsic = max(round(eq_val / shares, 2), 0.0)
     upside = round(((intrinsic / cur_price) - 1.0) * 100.0, 2) if cur_price > 0 else None
+    nm_reasons: list[str] = []
+    if intrinsic <= 0.0:
+        nm_reasons.append("valor intrínseco <= 0")
+    if (ebit_m0 * 100.0) <= 1.0:
+        nm_reasons.append(f"margen EBIT base <= 1% ({ebit_m0 * 100.0:.1f}%)")
+    if fcf_next <= 0.0:
+        nm_reasons.append("FCF terminal negativo")
+    not_meaningful = len(nm_reasons) > 0
     return {
         "solvable": True,
         "intrinsic_price": intrinsic,
         "upside_pct": upside,
+        "not_meaningful": not_meaningful,
+        "not_meaningful_label": "N/M — modelo no aplicable" if not_meaningful else None,
+        "not_meaningful_reason": "; ".join(nm_reasons) if nm_reasons else None,
         "negative_terminal_fcf": fcf_last_norm <= 0,
         "price_gordon": price_gordon,
         "price_mult": price_mult,
@@ -348,6 +359,24 @@ def run_dcf(
         inputs.get("current_price"),
     )
 
+    cur_px_val = float(inputs.get("current_price") or 0.0)
+    v_p_ratio = round(norm_p / cur_px_val, 2) if (norm_p is not None and norm_p > 0 and cur_px_val > 0) else None
+    is_extreme_disp = v_p_ratio is not None and (v_p_ratio < 0.33 or v_p_ratio > 3.0)
+    calibration = {
+        "rev_growth_pct": curr_params.get("rev_growth_pct"),
+        "wacc_pct": curr_params.get("wacc_pct"),
+        "exit_multiple": curr_params.get("exit_multiple"),
+        "terminal_growth_pct": curr_params.get("terminal_growth_pct"),
+        "value_to_price_ratio": v_p_ratio,
+        "is_extreme_dispersion": is_extreme_disp,
+        "dispersion_warning": (
+            f"Dispersión extrema (valor/precio = {v_p_ratio:.2f}x, fuera de [0.33x; 3.00x]). "
+            "Revisar supuestos de crecimiento, margen terminal o aplicabilidad del DCF."
+            if is_extreme_disp
+            else None
+        ),
+    }
+
     return {
         "reported": reported_res,
         "normalized": normalized_res,
@@ -358,4 +387,5 @@ def run_dcf(
         "interaction_residual_per_share": interaction_residual,
         "active_codes": [f.get("canonical_code") or f.get("code") for f in active_flags],
         "ddm_alert": ddm_alert,
+        "calibration": calibration,
     }

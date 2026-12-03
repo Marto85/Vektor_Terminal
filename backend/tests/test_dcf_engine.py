@@ -86,3 +86,54 @@ def test_ddm_special_dividend_alert():
     assert alert is not None
     assert alert["code"] == "DDM_SPECIAL_DIVIDEND"
     assert check_ddm_special_dividend(dividend_rate=2.0, payout_ratio_pct=30.0, current_price=100.0) is None
+
+
+def test_c2_c3_not_meaningful_and_calibration_dispersion():
+    low_margin_inputs = {**BASE_INPUTS, "ebit_margin_pct": 0.5, "current_price": 50.0}
+    res_nm = run_dcf(low_margin_inputs, adjustments=[], enabled_codes=set())
+    assert res_nm["reported"]["not_meaningful"] is True
+    assert "N/M" in str(res_nm["reported"]["not_meaningful_label"])
+
+    extreme_inputs = {**BASE_INPUTS, "ebit_margin_pct": 25.0, "capex_expansion_pct": 4.0, "current_price": 1.0}
+    res_ext = run_dcf(extreme_inputs, adjustments=[], enabled_codes=set())
+    assert res_ext["calibration"]["is_extreme_dispersion"] is True
+    assert res_ext["calibration"]["dispersion_warning"] is not None
+
+
+def test_c1_r12_distinguishes_steady_ramp_from_cyclical_peak():
+    from app.services.anomaly_detector import detect_anomalies
+
+    years = ["2020", "2021", "2022", "2023", "2024", "2025"]
+
+    def _make_getter(margins: list[float]):
+        by_y = {y: m for y, m in zip(years, margins)}
+
+        def _get(m_name: str, y: str) -> float:
+            m = by_y.get(y, 0.0)
+            if m_name == "Ingresos Totales":
+                return 10_000.0
+            if m_name == "Beneficio Operativo":
+                return 10_000.0 * (m / 100.0)
+            if m_name == "Beneficio Neto":
+                return 10_000.0 * (m / 100.0) * 0.79
+            return 0.0
+
+        return _get
+
+    # Steady 5y ramp (LLY/LIN style): should NOT trigger PICO_CICLICO
+    res_ramp = detect_anomalies(
+        valid_years=years,
+        get_m=_make_getter([26.0, 30.0, 34.0, 39.0, 45.0, 51.0]),
+        shares_mm=100.0,
+        sector="Healthcare",
+    )
+    assert "PICO_CICLICO" not in {f["canonical_code"] for f in res_ramp["flags"]}
+
+    # Isolated cyclical blowout (MU style): MUST trigger PICO_CICLICO
+    res_cyc = detect_anomalies(
+        valid_years=years,
+        get_m=_make_getter([15.0, 22.0, -8.0, 12.0, 24.0, 74.0]),
+        shares_mm=100.0,
+        sector="Semiconductors",
+    )
+    assert "PICO_CICLICO" in {f["canonical_code"] for f in res_cyc["flags"]}

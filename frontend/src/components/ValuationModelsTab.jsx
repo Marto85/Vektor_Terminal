@@ -1227,10 +1227,11 @@ export default function ValuationModelsTab({
                       <div className="flex items-baseline justify-between mt-1">
                         <span className="text-base font-extrabold text-gray-900 tabular-nums">
                           {(() => {
+                            const repNm = activeDcfEngine?.reported?.not_meaningful;
                             const repVal =
                               activeDcfEngine?.reported?.intrinsic_price ??
                               valData?.valuation_comparison?.as_reported?.intrinsic_value_per_share;
-                            return repVal != null && Number(repVal) > 0
+                            return !repNm && repVal != null && Number(repVal) > 0
                               ? formatMoney(repVal)
                               : "N/M — modelo no aplicable";
                           })()}
@@ -1243,15 +1244,18 @@ export default function ValuationModelsTab({
                     </div>
                     <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-xs">
                       <span className="text-xs font-bold uppercase tracking-wide text-emerald-800">
-                        Escenario normalizado (Bis)
+                        {activeDcfEngine?.active_codes?.includes("CAPEX_CICLO")
+                          ? "Escenario normalizado (CapEx expansión — escenario superior)"
+                          : "Escenario normalizado (Bis)"}
                       </span>
                       <div className="flex items-baseline justify-between mt-1">
                         <span className="text-base font-extrabold text-emerald-900 tabular-nums">
                           {(() => {
+                            const normNm = activeDcfEngine?.normalized?.not_meaningful;
                             const normVal =
                               activeDcfEngine?.normalized?.intrinsic_price ??
                               valData?.valuation_comparison?.normalized?.intrinsic_value_per_share;
-                            return normVal != null && Number(normVal) > 0
+                            return !normNm && normVal != null && Number(normVal) > 0
                               ? formatMoney(normVal)
                               : "N/M — modelo no aplicable";
                           })()}
@@ -1320,45 +1324,69 @@ export default function ValuationModelsTab({
 
             {/* TARJETA DE VEREDICTO SINTÉTICO (PRECIO INTRÍNSECO VS COTIZACIÓN) */}
             {activeIntrinsic !== null && activeUpside !== null && (
-              <div className="bg-white border border-gray-200 rounded-xl shadow-sm p-5 flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                    Resultado del Modelo ·{" "}
-                    {workMode === "auto"
-                      ? "Calibración Automática"
-                      : "Simulación Manual"}
-                  </span>
-                  <div className="flex items-baseline gap-3 mt-1">
-                    <span className="text-2xl font-extrabold text-gray-900">
-                      Valor Intrínseco: {formatMoney(activeIntrinsic)}
+              <div className="bg-white border border-gray-200 rounded-xl shadow-sm p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                      Resultado del Modelo ·{" "}
+                      {workMode === "auto"
+                        ? "Calibración Automática"
+                        : "Simulación Manual"}
                     </span>
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                        activeUpside >= 12
-                          ? "bg-emerald-100 text-emerald-800"
-                          : activeUpside <= -12
-                          ? "bg-red-100 text-red-800"
-                          : "bg-amber-100 text-amber-800"
-                      }`}
-                    >
-                      {activeUpside >= 12
-                        ? `Subvaluada (${activeUpside >= 0 ? "+" : ""}${activeUpside.toFixed(1)}% potencial)`
-                        : activeUpside <= -12
-                        ? `Sobrevaluada (${activeUpside.toFixed(1)}% vs. precio)`
-                        : `En Rango Justo (${activeUpside >= 0 ? "+" : ""}${activeUpside.toFixed(1)}%)`}
-                    </span>
+                    <div className="flex items-baseline gap-3 mt-1">
+                      {selectedModel === "dcf" && (activeDcfEngine?.normalized?.not_meaningful || Number(activeIntrinsic) <= 0) ? (
+                        <span className="text-xl font-extrabold text-amber-800">
+                          N/M — modelo no aplicable{" "}
+                          {activeDcfEngine?.normalized?.not_meaningful_reason && (
+                            <span className="text-xs font-medium text-amber-700">
+                              ({activeDcfEngine.normalized.not_meaningful_reason})
+                            </span>
+                          )}
+                        </span>
+                      ) : (
+                        <>
+                          <span className="text-2xl font-extrabold text-gray-900">
+                            Valor Intrínseco: {formatMoney(activeIntrinsic)}
+                          </span>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                              activeUpside >= 12
+                                ? "bg-emerald-100 text-emerald-800"
+                                : activeUpside <= -12
+                                ? "bg-red-100 text-red-800"
+                                : "bg-amber-100 text-amber-800"
+                            }`}
+                          >
+                            {activeUpside >= 12
+                              ? `Subvaluada (${activeUpside >= 0 ? "+" : ""}${activeUpside.toFixed(1)}% potencial)`
+                              : activeUpside <= -12
+                              ? `Sobrevaluada (${activeUpside.toFixed(1)}% vs. precio)`
+                              : `En Rango Justo (${activeUpside >= 0 ? "+" : ""}${activeUpside.toFixed(1)}%)`}
+                          </span>
+                        </>
+                      )}
+                    </div>
                   </div>
+
+                  {workMode === "manual" && (
+                    <button
+                      type="button"
+                      onClick={() => applyDefaultsFromPayload(valData, profileData)}
+                      className="inline-flex items-center px-3 py-1.5 rounded-lg border border-gray-300 bg-gray-50 hover:bg-gray-100 text-xs font-semibold text-gray-700 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+                      Restablecer supuestos base
+                    </button>
+                  )}
                 </div>
 
-                {workMode === "manual" && (
-                  <button
-                    type="button"
-                    onClick={() => applyDefaultsFromPayload(valData, profileData)}
-                    className="inline-flex items-center px-3 py-1.5 rounded-lg border border-gray-300 bg-gray-50 hover:bg-gray-100 text-xs font-semibold text-gray-700 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-                    Restablecer supuestos base
-                  </button>
+                {selectedModel === "dcf" && activeDcfEngine?.calibration?.dispersion_warning && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                    <span>{activeDcfEngine.calibration.dispersion_warning}</span>
+                    <span className="font-mono text-[11px] text-amber-800">
+                      g={activeDcfEngine.calibration.rev_growth_pct}% · WACC={activeDcfEngine.calibration.wacc_pct}% · Salida={activeDcfEngine.calibration.exit_multiple}x
+                    </span>
+                  </div>
                 )}
               </div>
             )}
