@@ -11,7 +11,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from app.models.database import CompanyData, CompanyOwnershipCache, is_sqlite
-from app.core.yf_client import get_cached_market_snapshot, SEC_HEADERS
+from app.core.yf_client import get_cached_market_snapshot, resolve_shares_mm, SEC_HEADERS
 
 OWNERSHIP_CACHE_TTL = timedelta(hours=12)
 
@@ -361,9 +361,12 @@ def build_ownership_and_insiders_report(ticker_symbol: str, db: Session) -> dict
     raw_sec_fb = snapshot.get("sec_fundamentals")
     sec_fb: dict[str, Any] = raw_sec_fb if isinstance(raw_sec_fb, dict) else {}
     price = float(snapshot.get("price") or 0.0)
-    shares_out_raw = float(info.get("sharesOutstanding") or 0.0)
-    if shares_out_raw <= 0 and sec_fb.get("shares_out_mm"):
-        shares_out_raw = float(sec_fb["shares_out_mm"]) * 1_000_000.0
+    resolved_mm = resolve_shares_mm(
+        info,
+        price=price,
+        fallback_shares_mm=float(snapshot.get("shares_mm") or sec_fb.get("shares_out_mm") or 0.0) or None,
+    )
+    shares_out_raw = float(resolved_mm or 0.0) * 1_000_000.0
 
     tk = yf.Ticker(sym)
     try:

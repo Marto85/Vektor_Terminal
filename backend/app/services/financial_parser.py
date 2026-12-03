@@ -1,6 +1,6 @@
 import re
 import pandas as pd
-from datetime import datetime
+from datetime import datetime, timedelta
 
 FINANCIAL_STATEMENTS = {
     "Cuenta de Resultados": {
@@ -245,6 +245,39 @@ def detect_reporting_currency(raw_facts: dict) -> str:
     return "USD"
 
 
+def _split_factor_for_end_date(end_str: str, splits_map: dict[str, float]) -> float:
+    """Factor acumulado de stock splits ocurridos después de `end_str` (YYYY-MM-DD)."""
+    if not splits_map or not end_str:
+        return 1.0
+    mult = 1.0
+    for sp_date, ratio in splits_map.items():
+        if sp_date > end_str and float(ratio) > 0:
+            mult *= float(ratio)
+    return mult
+
+
+def _pick_unit_key(units_keys: list[str], rep_ccy: str, standard_name: str) -> str:
+    """Elige una unidad consistente con la moneda de reporte (evitando mezclar USD y moneda local)."""
+    if not units_keys:
+        return ""
+    if "Acciones" in standard_name:
+        return "shares" if "shares" in units_keys else units_keys[0]
+    if "BPA" in standard_name:
+        pref = f"{rep_ccy}/shares"
+        if pref in units_keys:
+            return pref
+        for uk in units_keys:
+            if uk.upper().startswith(f"{rep_ccy}/"):
+                return uk
+        return "USD/shares" if "USD/shares" in units_keys else units_keys[0]
+    if rep_ccy in units_keys:
+        return rep_ccy
+    for uk in units_keys:
+        if uk.upper() == rep_ccy:
+            return uk
+    return "USD" if "USD" in units_keys else units_keys[0]
+
+
 def extract_annual_metrics(raw_facts: dict) -> list:
     gaap_data = _get_taxonomy_data(raw_facts)
     yf_annual_fb: dict[str, dict[str, float]] = raw_facts.get("_yf_fallback", {}).get("annual", {})
@@ -252,6 +285,8 @@ def extract_annual_metrics(raw_facts: dict) -> list:
     if not gaap_data and not yf_annual_fb:
         raise ValueError("No se encontraron datos contables en SEC ni en el respaldo de mercado.")
     
+    rep_ccy = detect_reporting_currency(raw_facts)
+    splits_map: dict[str, float] = raw_facts.get("_yf_fallback", {}).get("splits", {}) or {}
     extracted_data = []
     current_year = datetime.now().year
     years_range = [str(y) for y in range(current_year - 6, current_year + 1)]
@@ -265,7 +300,7 @@ def extract_annual_metrics(raw_facts: dict) -> list:
                     if not units_keys:
                         continue
                     
-                    unit_key = "USD" if "USD" in units_keys else units_keys[0]
+                    unit_key = _pick_unit_key(units_keys, rep_ccy, standard_name)
                     units = gaap_data[tag]["units"][unit_key]
                     added_for_tag = 0
                     
@@ -294,6 +329,13 @@ def extract_annual_metrics(raw_facts: dict) -> list:
                                 val = entry.get("val", 0.0)
                                 if "BPA" not in standard_name:
                                     val = val / 1000000.0
+                                end_s = str(entry.get("end") or "")
+                                sp_f = _split_factor_for_end_date(end_s or f"{fy}-12-31", splits_map)
+                                if sp_f != 1.0:
+                                    if "Acciones" in standard_name:
+                                        val = val * sp_f
+                                    elif "BPA" in standard_name:
+                                        val = val / sp_f
                                 
                                 extracted_data.append({
                                     "Categoría": statement,
@@ -481,17 +523,50 @@ def extract_annual_metrics(raw_facts: dict) -> list:
     return ordered_rows
 
 
+def _resolve_yf_quarter_period_key(
+    date_str: str,
+    period_end_dates: dict[str, datetime],
+    fy_end_month: int | None,
+) -> str:
+    """Mapea una fecha de cierre trimestral de yfinance al period_key fiscal de SEC (evitando duplicados)."""
+    dt = datetime.strptime(date_str, "%Y-%m-%d")
+
+    best_key = None
+    best_diff = 19
+    for p_k, sec_dt in period_end_dates.items():
+        diff = abs((dt - sec_dt).days)
+        if diff < best_diff or (diff == best_diff and not p_k.endswith("-FY")):
+            best_diff = diff
+            best_key = p_k
+    if best_key is not None:
+        return best_key.replace("-FY", "-Q4") if best_key.endswith("-FY") else best_key
+
+    adj_dt = dt - timedelta(days=7) if dt.day <= 7 else dt
+    if fy_end_month and 1 <= fy_end_month <= 12 and fy_end_month != 12:
+        months_into_fy = (adj_dt.month - fy_end_month - 1) % 12 + 1
+        q_num = (months_into_fy - 1) // 3 + 1
+        fy = adj_dt.year + 1 if adj_dt.month > fy_end_month else adj_dt.year
+        return f"{fy}-Q{q_num}"
+
+    q_num = (adj_dt.month - 1) // 3 + 1
+    return f"{adj_dt.year}-Q{q_num}"
+
+
 def extract_quarterly_metrics(raw_facts: dict) -> list:
     gaap_data = _get_taxonomy_data(raw_facts)
-    yf_q_fb: dict[str, dict[str, float]] = raw_facts.get("_yf_fallback", {}).get("quarterly", {})
+    yf_fb_root: dict = raw_facts.get("_yf_fallback", {})
+    yf_q_fb: dict[str, dict[str, float]] = yf_fb_root.get("quarterly", {})
+    yf_q_by_date: dict[str, dict[str, float]] = yf_fb_root.get("quarterly_by_date", {})
 
-    if not gaap_data and not yf_q_fb:
+    if not gaap_data and not yf_q_fb and not yf_q_by_date:
         raise ValueError("No se encontraron datos trimestrales en SEC ni en el respaldo de mercado.")
     
     current_year = datetime.now().year
-    target_years = [current_year - i for i in range(5)]
+    target_years = [current_year + 1 - i for i in range(6)]
     
     found_periods = set()
+    period_end_dates: dict[str, datetime] = {}
+    fy_end_months: list[int] = []
     for tag_data in gaap_data.values():
         for units in tag_data.get("units", {}).values():
             for entry in units:
@@ -501,12 +576,45 @@ def extract_quarterly_metrics(raw_facts: dict) -> list:
                 
                 if fy in target_years and form in QUARTERLY_FORMS:
                     if fp in ["Q1", "Q2", "Q3", "Q4", "FY"]:
-                        found_periods.add(f"{fy}-{fp}")
+                        p_k = f"{fy}-{fp}"
+                        found_periods.add(p_k)
+                        end_s = str(entry.get("end") or "")
+                        if end_s:
+                            try:
+                                end_dt = datetime.strptime(end_s, "%Y-%m-%d")
+                                prev_dt = period_end_dates.get(p_k)
+                                if prev_dt is None or end_dt > prev_dt:
+                                    period_end_dates[p_k] = end_dt
+                                if fp in ("FY", "Q4"):
+                                    adj_end = end_dt - timedelta(days=7) if end_dt.day <= 7 else end_dt
+                                    fy_end_months.append(adj_end.month)
+                            except ValueError:
+                                pass
 
-    for p_map in yf_q_fb.values():
-        for p_k in p_map.keys():
-            found_periods.add(p_k)
+    fy_end_month: int | None = None
+    if fy_end_months:
+        fy_end_month = max(set(fy_end_months), key=fy_end_months.count)
+
+    resolved_yf_q: dict[str, dict[str, float]] = {}
+    if yf_q_by_date:
+        for m_name, d_map in yf_q_by_date.items():
+            resolved_yf_q[m_name] = {}
+            for d_str, val in d_map.items():
+                try:
+                    p_k = _resolve_yf_quarter_period_key(d_str, period_end_dates, fy_end_month)
+                    found_periods.add(p_k)
+                    if p_k not in resolved_yf_q[m_name] or resolved_yf_q[m_name][p_k] == 0.0:
+                        resolved_yf_q[m_name][p_k] = val
+                except ValueError:
+                    pass
+    else:
+        resolved_yf_q = yf_q_fb
+        for p_map in yf_q_fb.values():
+            for p_k in p_map.keys():
+                found_periods.add(p_k)
                         
+    rep_ccy = detect_reporting_currency(raw_facts)
+    splits_map: dict[str, float] = raw_facts.get("_yf_fallback", {}).get("splits", {}) or {}
     extracted_data = []
     for statement, metrics in FINANCIAL_STATEMENTS.items():
         for standard_name, possible_tags in metrics.items():
@@ -517,7 +625,7 @@ def extract_quarterly_metrics(raw_facts: dict) -> list:
                     if not units_keys:
                         continue
                     
-                    unit_key = "USD" if "USD" in units_keys else units_keys[0]
+                    unit_key = _pick_unit_key(units_keys, rep_ccy, standard_name)
                     units = gaap_data[tag]["units"][unit_key]
                     added_for_tag = 0
                     
@@ -548,6 +656,13 @@ def extract_quarterly_metrics(raw_facts: dict) -> list:
                                 val = entry.get("val", 0.0)
                                 if "BPA" not in standard_name:
                                     val = val / 1000000.0
+                                end_s = str(entry.get("end") or "")
+                                sp_f = _split_factor_for_end_date(end_s or f"{fy}-12-31", splits_map)
+                                if sp_f != 1.0:
+                                    if "Acciones" in standard_name:
+                                        val = val * sp_f
+                                    elif "BPA" in standard_name:
+                                        val = val / sp_f
                                 
                                 extracted_data.append({
                                     "Categoría": statement,
@@ -594,10 +709,10 @@ def extract_quarterly_metrics(raw_facts: dict) -> list:
                 df_pivot[col] = 0.0
     df_pivot = df_pivot.fillna(0.0)
 
-    if yf_q_fb:
+    if resolved_yf_q:
         for idx, row in df_pivot.iterrows():
             m_name = str(row["Métrica"])
-            fb_periods = yf_q_fb.get(m_name, {})
+            fb_periods = resolved_yf_q.get(m_name, {})
             for p_k, val in fb_periods.items():
                 if p_k in df_pivot.columns:
                     curr_v = float(str(df_pivot.at[idx, p_k] or 0.0))
@@ -622,9 +737,11 @@ def extract_quarterly_metrics(raw_facts: dict) -> list:
             q4_val = float(str(df_pivot.at[idx, q4_col]))
             
             if (m_lbl, q4_col) not in present_cells and q4_val == 0.0 and fy_val != 0.0:
-                if cat == "Balance de Situación" or "Acciones" in m_lbl or "BPA" in m_lbl:
+                if cat == "Balance de Situación" or "Acciones" in m_lbl:
                     df_pivot.at[idx, q4_col] = fy_val
                     present_cells.add((m_lbl, q4_col))
+                elif "BPA" in m_lbl:
+                    continue
                 elif (
                     (m_lbl, q1_col) in present_cells
                     and (m_lbl, q2_col) in present_cells
@@ -640,6 +757,45 @@ def extract_quarterly_metrics(raw_facts: dict) -> list:
                             continue
                     df_pivot.at[idx, q4_col] = calc_q4
                     present_cells.add((m_lbl, q4_col))
+
+        # Cálculo seguro de BPA Q4 (nunca copiar fy_val anual a Q4)
+        for bpa_lbl, sh_lbl in (("BPA Básico", "Acciones Básicas"), ("BPA Diluido", "Acciones Diluidas")):
+            bpa_rows = df_pivot.index[df_pivot["Métrica"] == bpa_lbl].tolist()
+            if not bpa_rows:
+                continue
+            bpa_idx = bpa_rows[0]
+            if (bpa_lbl, q4_col) in present_cells or float(str(df_pivot.at[bpa_idx, q4_col] or 0.0)) != 0.0:
+                continue
+            fy_eps = float(str(df_pivot.at[bpa_idx, fy_col] or 0.0))
+            q1_eps = float(str(df_pivot.at[bpa_idx, q1_col] or 0.0))
+            q2_eps = float(str(df_pivot.at[bpa_idx, q2_col] or 0.0))
+            q3_eps = float(str(df_pivot.at[bpa_idx, q3_col] or 0.0))
+
+            ni_rows = df_pivot.index[df_pivot["Métrica"] == "Beneficio Neto"].tolist()
+            sh_rows = df_pivot.index[df_pivot["Métrica"] == sh_lbl].tolist()
+            ratio_eps: float | None = None
+            if ni_rows and sh_rows and ("Beneficio Neto", q4_col) in present_cells:
+                ni_q4 = float(str(df_pivot.at[ni_rows[0], q4_col] or 0.0))
+                sh_q4 = float(str(df_pivot.at[sh_rows[0], q4_col] or 0.0))
+                if sh_q4 > 0.0:
+                    ratio_eps = ni_q4 / sh_q4
+
+            has_q123_eps = (
+                fy_eps != 0.0
+                and (bpa_lbl, q1_col) in present_cells
+                and (bpa_lbl, q2_col) in present_cells
+                and (bpa_lbl, q3_col) in present_cells
+            )
+            if has_q123_eps:
+                calc_eps = fy_eps - (q1_eps + q2_eps + q3_eps)
+                if ratio_eps is not None and abs(calc_eps - ratio_eps) > max(0.5, abs(ratio_eps) * 0.5):
+                    df_pivot.at[bpa_idx, q4_col] = ratio_eps
+                else:
+                    df_pivot.at[bpa_idx, q4_col] = calc_eps
+                present_cells.add((bpa_lbl, q4_col))
+            elif ratio_eps is not None:
+                df_pivot.at[bpa_idx, q4_col] = ratio_eps
+                present_cells.add((bpa_lbl, q4_col))
 
     active_quarters = set()
     for fp in found_periods:

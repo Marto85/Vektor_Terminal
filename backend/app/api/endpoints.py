@@ -18,6 +18,7 @@ from app.core.yf_client import (
     _lookup_fx_multiplier,
     get_company_profile,
     get_cached_market_snapshot,
+    resolve_shares_mm,
 )
 from app.services.valuation_service import (
     _compute_split_factors_by_year,
@@ -404,6 +405,20 @@ def get_profile(ticker: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+def _convert_financial_rows_to_usd(financial_data: list[dict], reporting_currency: str) -> None:
+    if not reporting_currency or reporting_currency == "USD":
+        return
+    fx_rate = _lookup_fx_multiplier(reporting_currency, "USD")
+    if fx_rate and fx_rate > 0 and fx_rate != 1.0:
+        for row in financial_data:
+            m_name = str(row.get("Métrica") or "")
+            if row.get("is_pct") or "Acciones" in m_name:
+                continue
+            for k, v in list(row.items()):
+                if k not in ("Categoría", "Métrica", "is_pct", "is_sub") and isinstance(v, (int, float)):
+                    row[k] = round(float(v) * fx_rate, 2)
+
+
 @router.get("/company/{ticker}/financials/annual")
 def get_annual_financials(ticker: str, db: Session = Depends(get_db)):
     try:
@@ -414,10 +429,14 @@ def get_annual_financials(ticker: str, db: Session = Depends(get_db)):
         current_year = datetime.now().year
         years_range = [str(y) for y in range(current_year - 6, current_year + 1)]
         financial_data_with_ratios = calculate_ratios(financial_data, years_range)
+        _convert_financial_rows_to_usd(financial_data_with_ratios, reporting_currency)
 
         return JSONResponse(
             content=financial_data_with_ratios,
-            headers={"X-Reporting-Currency": reporting_currency},
+            headers={
+                "X-Reporting-Currency": "USD",
+                "X-Original-Reporting-Currency": reporting_currency,
+            },
         )
 
     except ValueError as e:
@@ -444,18 +463,7 @@ def get_quarterly_financials(ticker: str, db: Session = Depends(get_db)):
         raw_data = get_raw_financials(ticker, db, is_quarterly=True)
         financial_data = extract_quarterly_metrics(raw_data)
         reporting_currency = detect_reporting_currency(raw_data)
-        if reporting_currency != "USD":
-            from app.services.valuation_service import _lookup_fx_multiplier
-
-            fx_rate = _lookup_fx_multiplier(reporting_currency, "USD")
-            if fx_rate and fx_rate > 0 and fx_rate != 1.0:
-                for row in financial_data:
-                    m_name = str(row.get("Métrica") or "")
-                    if row.get("is_pct") or "Acciones" in m_name:
-                        continue
-                    for k, v in list(row.items()):
-                        if k not in ("Categoría", "Métrica", "is_pct", "is_sub") and isinstance(v, (int, float)):
-                            row[k] = round(float(v) * fx_rate, 2)
+        _convert_financial_rows_to_usd(financial_data, reporting_currency)
         return JSONResponse(
             content=financial_data,
             headers={
@@ -899,10 +907,11 @@ def get_company_history(
         try:
             info = tk.info or {}
             trade_currency = str(info.get("currency") or "USD").upper()
-            shares_raw = info.get("sharesOutstanding") or 0
+            hist_last_px = float(hist["Close"].iloc[-1]) if not hist.empty and "Close" in hist.columns else 0.0
+            px_for_shares = float(info.get("currentPrice") or info.get("regularMarketPrice") or hist_last_px or 0.0)
             total_debt_raw = info.get("totalDebt") or 0
             total_cash_raw = info.get("totalCash") or 0
-            shares_mm = float(shares_raw) / 1_000_000.0
+            shares_mm = float(resolve_shares_mm(info, price=px_for_shares) or 0.0)
             net_debt_mm = (float(total_debt_raw) - float(total_cash_raw)) / 1_000_000.0
         except Exception:
             shares_mm = 0.0

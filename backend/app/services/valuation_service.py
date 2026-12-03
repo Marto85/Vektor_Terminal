@@ -24,6 +24,7 @@ from app.core.yf_client import (
     fill_classification_fallback,
     get_cached_market_snapshot,
     get_cached_estimates_and_guidance,
+    resolve_shares_mm,
 )
 
 CRP_TABLE_UPDATED_AT = "2026-11"
@@ -1253,9 +1254,14 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
         sec_fx_rate = float(cached_sec_fx or yf_fx_rate or 1.0)
 
     current_price = float(market_snapshot.get("price") or 0.0)
-    current_shares_mm = float(market_snapshot.get("shares_mm") or sec_fb.get("shares_out_mm") or 0.0)
-    if current_shares_mm <= 0.0 and info.get("marketCap") and current_price > 0.0:
-        current_shares_mm = round((float(info["marketCap"]) / 1_000_000.0) / current_price, 2)
+    current_shares_mm = float(
+        resolve_shares_mm(
+            info,
+            price=current_price,
+            fallback_shares_mm=float(market_snapshot.get("shares_mm") or sec_fb.get("shares_out_mm") or 0.0) or None,
+        )
+        or 0.0
+    )
     current_net_debt_mm = float(market_snapshot.get("net_debt_mm") or 0.0)
 
     current_mcap_mm = round(current_price * current_shares_mm, 2) if (current_price > 0 and current_shares_mm > 0) else None
@@ -1452,8 +1458,13 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
                 break
         if latest_equity_mm <= 0.0 and float(sec_fb.get("book_equity_mm") or 0.0) > 0.0:
             latest_equity_mm = float(sec_fb["book_equity_mm"]) * (sec_fx_rate if stale_sec_fb_fx else 1.0)
-    pb_raw = info.get("priceToBook")
-    pb_ltm = round(float(pb_raw), 2) if pb_raw is not None else (_safe_multiple(current_mcap_mm, latest_equity_mm) if latest_equity_mm > 0 else None)
+    pb_ltm = _safe_multiple(current_mcap_mm, latest_equity_mm) if (current_mcap_mm and latest_equity_mm > 0) else None
+    if pb_ltm is None:
+        pb_raw = info.get("priceToBook")
+        if pb_raw is not None:
+            pb_cand = round(float(pb_raw), 2)
+            if pb_cand < 0 or pb_cand <= 250:
+                pb_ltm = pb_cand
     if latest_equity_mm <= 0 and pb_ltm and pb_ltm > 0 and current_mcap_mm:
         latest_equity_mm = round(current_mcap_mm / pb_ltm, 2)
 

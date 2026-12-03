@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 import yfinance as yf
 
 from app.models.database import CompanyData, CompanyMarketCache
-from app.core.yf_client import _lookup_fx_multiplier, get_cached_market_snapshot
+from app.core.yf_client import _lookup_fx_multiplier, get_cached_market_snapshot, resolve_shares_mm
 from app.services.financial_parser import detect_reporting_currency
 
 
@@ -596,7 +596,14 @@ def build_financial_health_report(
     else:
         sec_fx_to_usd = float(cached_sec_fx or md_fx or 1.0)
     price_usd = float(md.get("price") or 0.0)
-    shares_mm = float(md.get("shares_mm") or sec_fb.get("shares_out_mm") or 0.0)
+    shares_mm = float(
+        resolve_shares_mm(
+            info,
+            price=price_usd,
+            fallback_shares_mm=float(md.get("shares_mm") or sec_fb.get("shares_out_mm") or 0.0) or None,
+        )
+        or 0.0
+    )
 
     raw_sum_metrics = md.get("summary_metrics")
     sum_metrics: dict[str, Any] = raw_sum_metrics if isinstance(raw_sum_metrics, dict) else {}

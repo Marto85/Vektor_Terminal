@@ -1216,11 +1216,14 @@ def get_cached_market_snapshot(ticker_symbol: str, db: Session) -> dict[str, Any
     )
     upcoming_events = _extract_upcoming_events(ticker, info)
 
-    shares_raw = info.get("sharesOutstanding")
-    if shares_raw:
-        shares_mm = float(shares_raw) / 1_000_000.0
-    else:
-        shares_mm = float(sec_fundamentals.get("shares_out_mm") or 0.0)
+    shares_mm = float(
+        resolve_shares_mm(
+            info,
+            price=price,
+            fallback_shares_mm=float(sec_fundamentals.get("shares_out_mm") or 0.0) or None,
+        )
+        or 0.0
+    )
 
     if info.get("totalDebt") is not None and info.get("totalCash") is not None:
         total_debt_raw = float(info.get("totalDebt") or 0) * fx_rate
@@ -1406,6 +1409,41 @@ def get_cached_estimates_and_guidance(ticker_symbol: str, db: Session) -> dict[s
     return payload
 
 
+def resolve_shares_mm(
+    info: dict[str, Any] | None,
+    price: float = 0.0,
+    fallback_shares_mm: float | None = None,
+) -> float | None:
+    """Resuelve acciones económicas totales (MM) contemplando multi-clase/ADR."""
+    inf = info if isinstance(info, dict) else {}
+    implied_raw = inf.get("impliedSharesOutstanding")
+    shares_raw = inf.get("sharesOutstanding")
+    mcap_raw = inf.get("marketCap")
+
+    implied_mm = float(implied_raw) / 1_000_000.0 if implied_raw and float(implied_raw) > 0 else None
+    shares_mm = float(shares_raw) / 1_000_000.0 if shares_raw and float(shares_raw) > 0 else None
+    mcap_shares_mm = (
+        (float(mcap_raw) / 1_000_000.0) / float(price)
+        if mcap_raw and float(mcap_raw) > 0 and price and float(price) > 0
+        else None
+    )
+
+    if implied_mm is not None:
+        if mcap_shares_mm is not None and abs(implied_mm - mcap_shares_mm) / mcap_shares_mm > 0.08:
+            return round(mcap_shares_mm, 4)
+        return round(implied_mm, 4)
+
+    if mcap_shares_mm is not None:
+        if shares_mm is None or abs(shares_mm - mcap_shares_mm) / mcap_shares_mm > 0.03:
+            return round(mcap_shares_mm, 4)
+
+    if shares_mm is not None:
+        return round(shares_mm, 4)
+    if fallback_shares_mm is not None and float(fallback_shares_mm) > 0:
+        return round(float(fallback_shares_mm), 4)
+    return None
+
+
 def _build_summary_metrics(
     info: dict[str, Any],
     price: float,
@@ -1417,9 +1455,11 @@ def _build_summary_metrics(
     sec = sec_fundamentals if isinstance(sec_fundamentals, dict) else {}
     mkt_1y = market_1y_fallback if isinstance(market_1y_fallback, dict) else {}
 
-    shares_mm = _to_mm(info.get("sharesOutstanding"), 1.0)
-    if shares_mm is None or shares_mm <= 0:
-        shares_mm = _to_float(sec.get("shares_out_mm"), 2)
+    shares_mm = resolve_shares_mm(
+        info,
+        price=price,
+        fallback_shares_mm=_to_float(sec.get("shares_out_mm"), 2),
+    )
 
     float_shares_mm = _to_mm(info.get("floatShares"), 1.0)
 
@@ -1518,9 +1558,13 @@ def _build_summary_metrics(
         if fwd_eps is not None and fwd_eps != 0:
             pe_ntm = round(price / fwd_eps, 2)
 
-    pb_ltm = _to_float(info.get("priceToBook"))
-    if pb_ltm is None and market_cap_mm is not None and book_equity_sec_mm is not None and book_equity_sec_mm > 0:
+    pb_ltm: float | None = None
+    if market_cap_mm is not None and market_cap_mm > 0 and book_equity_sec_mm is not None and book_equity_sec_mm > 0:
         pb_ltm = round(market_cap_mm / book_equity_sec_mm, 2)
+    if pb_ltm is None:
+        pb_raw = _to_float(info.get("priceToBook"))
+        if pb_raw is not None and (pb_raw < 0 or pb_raw <= 250):
+            pb_ltm = pb_raw
 
     p_to_fcf_ltm: float | None = None
     if market_cap_mm is not None and fcf_mm is not None and fcf_mm > 0:

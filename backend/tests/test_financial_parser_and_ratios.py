@@ -432,3 +432,72 @@ def test_empty_priority_revenue_tag_falls_through_and_derives_from_gp_plus_cogs(
     rows_der = extract_annual_metrics(raw_derived)
     rev_der = next(r for r in rows_der if r["Métrica"] == "Ingresos Totales")
     assert rev_der[str(curr_y)] == 38_000.0
+
+
+def test_a1_quarterly_q4_eps_not_annual_and_no_duplicate_52wk_quarters():
+    from app.services.financial_parser import extract_quarterly_metrics
+
+    curr_y = datetime.now().year
+    raw = {
+        "facts": {
+            "us-gaap": {
+                "Revenues": {
+                    "units": {
+                        "USD": [
+                            {"fy": curr_y, "fp": "Q1", "form": "10-Q", "start": f"{curr_y}-01-01", "end": f"{curr_y}-04-03", "val": 10_000_000_000},
+                            {"fy": curr_y, "fp": "Q2", "form": "10-Q", "start": f"{curr_y}-04-04", "end": f"{curr_y}-07-03", "val": 11_000_000_000},
+                            {"fy": curr_y, "fp": "Q3", "form": "10-Q", "start": f"{curr_y}-07-04", "end": f"{curr_y}-10-02", "val": 12_000_000_000},
+                            {"fy": curr_y, "fp": "FY", "form": "10-K", "start": f"{curr_y}-01-01", "end": f"{curr_y}-12-31", "val": 45_000_000_000},
+                            {"fy": curr_y + 1, "fp": "Q1", "form": "10-Q", "start": f"{curr_y}-10-01", "end": f"{curr_y}-12-31", "val": 13_000_000_000},
+                        ]
+                    }
+                },
+                "EarningsPerShareDiluted": {
+                    "units": {
+                        "USD/shares": [
+                            {"fy": curr_y, "fp": "Q1", "form": "10-Q", "start": f"{curr_y}-01-01", "end": f"{curr_y}-04-03", "val": 1.0},
+                            {"fy": curr_y, "fp": "Q2", "form": "10-Q", "start": f"{curr_y}-04-04", "end": f"{curr_y}-07-03", "val": 1.1},
+                            {"fy": curr_y, "fp": "Q3", "form": "10-Q", "start": f"{curr_y}-07-04", "end": f"{curr_y}-10-02", "val": 1.2},
+                            {"fy": curr_y, "fp": "FY", "form": "10-K", "start": f"{curr_y}-01-01", "end": f"{curr_y}-12-31", "val": 4.8},
+                        ]
+                    }
+                },
+            }
+        },
+        "_yf_fallback": {
+            "currency": "USD",
+            "annual": {},
+            "quarterly": {},
+            "quarterly_by_date": {
+                # 52-week Q2 ended July 3 must map to curr_y-Q2, NOT duplicate into curr_y-Q3
+                "Ingresos Totales": {f"{curr_y}-07-03": 11_000.0},
+            },
+        },
+    }
+    rows = extract_quarterly_metrics(raw)
+    rev_row = next(r for r in rows if r["Métrica"] == "Ingresos Totales")
+    eps_row = next(r for r in rows if r["Métrica"] == "BPA Diluido")
+    assert rev_row[f"{curr_y}-Q2"] == 11_000.0
+    assert rev_row[f"{curr_y}-Q3"] == 12_000.0
+    assert rev_row[f"{curr_y + 1}-Q1"] == 13_000.0
+    assert eps_row[f"{curr_y}-Q4"] == 1.5  # 4.8 - (1.0 + 1.1 + 1.2), never 4.8
+
+
+def test_a2_resolve_shares_mm_multiclass_and_a3_consistent_currency_and_splits():
+    from app.core.yf_client import resolve_shares_mm
+    from app.services.financial_parser import _pick_unit_key, _split_factor_for_end_date
+
+    # A2: GOOGL-like multi-class shares (5888 Class A vs 12294 implied)
+    sh = resolve_shares_mm(
+        {"sharesOutstanding": 5_888_000_000, "impliedSharesOutstanding": 12_294_000_000, "marketCap": 3_600_000_000_000},
+        price=292.0,
+    )
+    assert sh == 12294.0
+
+    # A3: TSM-like reporting currency consistency (never mix USD into TWD statement)
+    assert _pick_unit_key(["USD", "TWD"], "TWD", "Ingresos Totales") == "TWD"
+    assert _pick_unit_key(["USD/shares", "TWD/shares"], "TWD", "BPA Diluido") == "TWD/shares"
+
+    # A4: SNDK-like 8:1 split adjustment for pre-split SEC filings
+    factor = _split_factor_for_end_date("2026-07-03", {"2026-09-15": 8.0})
+    assert factor == 8.0

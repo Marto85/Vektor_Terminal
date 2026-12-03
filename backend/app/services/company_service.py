@@ -89,10 +89,12 @@ def _extract_yf_statements_fallback(ticker_upper: str) -> dict[str, Any]:
             return {}
 
         out: dict[str, dict[str, float]] = {}
+        out_by_date: dict[str, dict[str, float]] = {}
 
         for _cat, metrics_map in YF_ANNUAL_MAP.items():
             for std_metric, yf_keys in metrics_map.items():
                 out.setdefault(std_metric, {})
+                out_by_date.setdefault(std_metric, {})
                 for df in dfs:
                     matched_row: Any = None
                     for k in yf_keys:
@@ -125,35 +127,52 @@ def _extract_yf_statements_fallback(ticker_upper: str) -> dict[str, Any]:
                         if is_quarterly:
                             q_num = (dt.month - 1) // 3 + 1
                             p_key = f"{dt.year}-Q{q_num}"
+                            d_key = dt.strftime("%Y-%m-%d")
+                            if d_key not in out_by_date[std_metric] or out_by_date[std_metric][d_key] == 0.0:
+                                out_by_date[std_metric][d_key] = round(val, 4)
                         else:
                             p_key = str(dt.year)
 
                         if p_key not in out[std_metric] or out[std_metric][p_key] == 0.0:
                             out[std_metric][p_key] = round(val, 4)
 
-        return out
+        return out, out_by_date
 
     try:
-        annual_fb = parse_dfs(tk.income_stmt, tk.balance_sheet, tk.cashflow, is_quarterly=False)
+        annual_fb, _ = parse_dfs(tk.income_stmt, tk.balance_sheet, tk.cashflow, is_quarterly=False)
     except Exception:
         annual_fb = {}
 
     try:
-        quarterly_fb = parse_dfs(
+        quarterly_fb, quarterly_by_date = parse_dfs(
             tk.quarterly_income_stmt, tk.quarterly_balance_sheet, tk.quarterly_cashflow, is_quarterly=True
         )
     except Exception:
         quarterly_fb = {}
+        quarterly_by_date = {}
 
     try:
         fin_curr = str((tk.info or {}).get("financialCurrency") or "").strip().upper()
     except Exception:
         fin_curr = ""
 
+    splits_map: dict[str, float] = {}
+    try:
+        sp = tk.splits
+        if sp is not None and not sp.empty:
+            sp_idx = pd.to_datetime(sp.index).tz_localize(None)
+            for dt_s, ratio in zip(sp_idx, sp.values):
+                if float(ratio) > 0:
+                    splits_map[dt_s.strftime("%Y-%m-%d")] = float(ratio)
+    except Exception:
+        splits_map = {}
+
     return {
         "currency": fin_curr,
         "annual": annual_fb,
         "quarterly": quarterly_fb,
+        "quarterly_by_date": quarterly_by_date,
+        "splits": splits_map,
     }
 
 
