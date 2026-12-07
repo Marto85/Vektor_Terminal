@@ -245,13 +245,14 @@ def detect_reporting_currency(raw_facts: dict) -> str:
     return "USD"
 
 
-def _split_factor_for_end_date(end_str: str, splits_map: dict[str, float]) -> float:
-    """Factor acumulado de stock splits ocurridos después de `end_str` (YYYY-MM-DD)."""
-    if not splits_map or not end_str:
+def _split_factor_for_end_date(end_str: str, splits_map: dict[str, float], filed_str: str = "") -> float:
+    """Factor acumulado de stock splits ocurridos después de la presentación (o fecha de cierre si falta filed)."""
+    ref_date = filed_str or end_str
+    if not splits_map or not ref_date:
         return 1.0
     mult = 1.0
     for sp_date, ratio in splits_map.items():
-        if sp_date > end_str and float(ratio) > 0:
+        if sp_date > ref_date and float(ratio) > 0:
             mult *= float(ratio)
     return mult
 
@@ -330,7 +331,8 @@ def extract_annual_metrics(raw_facts: dict) -> list:
                                 if "BPA" not in standard_name:
                                     val = val / 1000000.0
                                 end_s = str(entry.get("end") or "")
-                                sp_f = _split_factor_for_end_date(end_s or f"{fy}-12-31", splits_map)
+                                filed_s = str(entry.get("filed") or "")
+                                sp_f = _split_factor_for_end_date(end_s or f"{fy}-12-31", splits_map, filed_s)
                                 if sp_f != 1.0:
                                     if "Acciones" in standard_name:
                                         val = val * sp_f
@@ -660,7 +662,8 @@ def extract_quarterly_metrics(raw_facts: dict) -> list:
                                 if "BPA" not in standard_name:
                                     val = val / 1000000.0
                                 end_s = str(entry.get("end") or "")
-                                sp_f = _split_factor_for_end_date(end_s or f"{fy}-12-31", splits_map)
+                                filed_s = str(entry.get("filed") or "")
+                                sp_f = _split_factor_for_end_date(end_s or f"{fy}-12-31", splits_map, filed_s)
                                 if sp_f != 1.0:
                                     if "Acciones" in standard_name:
                                         val = val * sp_f

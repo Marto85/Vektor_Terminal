@@ -498,9 +498,11 @@ def test_a2_resolve_shares_mm_multiclass_and_a3_consistent_currency_and_splits()
     assert _pick_unit_key(["USD", "TWD"], "TWD", "Ingresos Totales") == "TWD"
     assert _pick_unit_key(["USD/shares", "TWD/shares"], "TWD", "BPA Diluido") == "TWD/shares"
 
-    # A4: SNDK-like 8:1 split adjustment for pre-split SEC filings
-    factor = _split_factor_for_end_date("2026-07-03", {"2026-09-15": 8.0})
+    # A4: SNDK-like 8:1 split adjustment for pre-split SEC filings, and KLAC-like comparative column filed post-split (no double adjust)
+    factor = _split_factor_for_end_date("2026-07-03", {"2026-09-15": 8.0}, filed_str="2026-08-20")
     assert factor == 8.0
+    factor_post_split_filing = _split_factor_for_end_date("2025-06-30", {"2026-07-15": 10.0}, filed_str="2026-08-05")
+    assert factor_post_split_filing == 1.0
 
 
 def test_b1_b2_bank_classifier_visa_vs_banks_and_b3_meli_revenues():
