@@ -922,9 +922,11 @@ def detect_anomalies(
             )
 
             med_10y_m = float(median([v for _, v in hist_10y_margins]))
+            prior_peak_10y = max([v for _, v in hist_10y_margins])
             prior_recent_max = max([v for _, v in hist_10y_margins[-2:]]) if len(hist_10y_margins) >= 2 else med_10y_m
             is_isolated_spike = (ebit_margin_pct >= med_10y_m + 5.0) and (ebit_margin_pct >= prior_recent_max + 4.0 or is_cyc)
-            if not is_structural_ramp and not is_steady_ramp and is_isolated_spike and (is_cyc or (med_10y_m > 0 and ebit_margin_pct >= med_10y_m * 1.45)):
+            is_new_cycle_high = (ebit_margin_pct >= prior_peak_10y - 1.0) or (is_cyc and ebit_margin_pct >= 45.0)
+            if not is_structural_ramp and not is_steady_ramp and is_isolated_spike and is_new_cycle_high and (is_cyc or (med_10y_m > 0 and ebit_margin_pct >= med_10y_m * 1.45)):
                 margin_classification = "cyclical_peak"
                 normalized_ebit_margin_pct = round(med_10y_m, 2)
                 _add_flag(

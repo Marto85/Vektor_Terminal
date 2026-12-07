@@ -1723,7 +1723,7 @@ export default function ValuationModelsTab({
                               )}
                             </div>
                             <p className="text-xl font-extrabold text-gray-900 mt-1">
-                              {formatMoney(dcfOutput.priceGordon)}
+                              {dcfOutput.priceGordon > 0 ? formatMoney(dcfOutput.priceGordon) : "N/M"}
                             </p>
                             <p className="text-[11px] text-gray-600 mt-1.5 leading-relaxed">
                               Asume que <strong>conservás la empresa para siempre</strong> y desde el año {(dcfOutput.horizonYears || 5) + 1} crece al {terminalGrowth.toFixed(1)}% anual, sin depender de múltiplos futuros.
@@ -1733,7 +1733,7 @@ export default function ValuationModelsTab({
                             <p className="text-[11px] text-amber-700 mt-2 pt-2 border-t border-gray-100">
                               Sin normalizar CapEx terminal daría:{" "}
                               <strong>
-                                {formatMoney(dcfOutput.priceUnadjustedCapex)}
+                                {dcfOutput.priceUnadjustedCapex > 0 ? formatMoney(dcfOutput.priceUnadjustedCapex) : "N/M"}
                               </strong>
                             </p>
                           )}
@@ -1751,7 +1751,7 @@ export default function ValuationModelsTab({
                                   onClick={() =>
                                     onOpenInfo(
                                       "Múltiplo de Salida (Valor Terminal)",
-                                      formatMoney(dcfOutput.priceMult)
+                                      dcfOutput.priceMult > 0 ? formatMoney(dcfOutput.priceMult) : "N/M"
                                     )
                                   }
                                   title="¿Qué es y cuándo usar Múltiplo de Salida?"
@@ -1762,7 +1762,7 @@ export default function ValuationModelsTab({
                               )}
                             </div>
                             <p className="text-xl font-extrabold text-gray-900 mt-1">
-                              {formatMoney(dcfOutput.priceMult)}
+                              {dcfOutput.priceMult > 0 ? formatMoney(dcfOutput.priceMult) : "N/M"}
                             </p>
                             <p className="text-[11px] text-gray-600 mt-1.5 leading-relaxed">
                               Asume que <strong>vendés la empresa al año {dcfOutput.horizonYears || 5}</strong> a un múltiplo de mercado de {exitMultiple.toFixed(1)}x su flujo de caja libre normalizado.
@@ -1771,7 +1771,7 @@ export default function ValuationModelsTab({
                           <p className="text-[11px] text-gray-500 mt-2 pt-2 border-t border-gray-100">
                             Promedio triangulado (punto medio):{" "}
                             <strong className="text-gray-900">
-                              {formatMoney(dcfOutput.intrinsicPrice)}
+                              {dcfOutput.intrinsicPrice > 0 ? formatMoney(dcfOutput.intrinsicPrice) : "N/M — modelo no aplicable"}
                             </strong>
                           </p>
                         </div>
@@ -1823,7 +1823,7 @@ export default function ValuationModelsTab({
                                         }`}
                                       >
                                         {cellPrice !== null
-                                          ? formatMoney(cellPrice)
+                                          ? (cellPrice > 0 ? formatMoney(cellPrice) : "N/M")
                                           : "N/A"}
                                       </td>
                                     );

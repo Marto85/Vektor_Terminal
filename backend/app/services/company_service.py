@@ -231,7 +231,24 @@ def get_raw_financials(ticker: str, db: Session, is_quarterly: bool = False) -> 
             and isinstance(raw_facts_val, dict)
             and "_yf_fallback" in raw_facts_val
         ):
-            return raw_facts_val
+            yf_fb = raw_facts_val.get("_yf_fallback")
+            has_modern_fb = (
+                isinstance(yf_fb, dict)
+                and "quarterly_by_date" in yf_fb
+                and "splits" in yf_fb
+            )
+            if has_modern_fb:
+                return raw_facts_val
+            try:
+                updated_facts = dict(raw_facts_val)
+                updated_facts["_yf_fallback"] = _extract_yf_statements_fallback(ticker_upper)
+                db_company.raw_facts = updated_facts
+                db_company.last_updated = now_utc
+                db.commit()
+                return updated_facts
+            except Exception:
+                db.rollback()
+                return raw_facts_val
 
     cik: str | None = None
     fetched_raw_facts: dict[str, Any] = {}

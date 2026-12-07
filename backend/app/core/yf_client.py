@@ -1956,7 +1956,7 @@ def get_company_profile(ticker_symbol: str, db: Session) -> dict:
         "news": news_list,
         "upcoming_events": upcoming_events,
         "summary_metrics": _build_summary_metrics(
-            info=info,
+            info={**info, "symbol": info.get("symbol") or ticker_upper},
             price=price,
             fx_rate=fx_rate,
             cf_ltm=snapshot.get("cf_ltm"),
