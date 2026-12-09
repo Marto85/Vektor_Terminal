@@ -116,6 +116,13 @@ const PATH_TO_GLOBAL_TAB = Object.fromEntries(
   Object.entries(GLOBAL_TAB_PATHS).map(([k, v]) => [v, k]),
 );
 
+const PATH_ALIASES = {
+  "/macro-lab": "/macro",
+  "/watchlist": "/listas",
+  "/listas-de-seguimiento": "/listas",
+  "/cartera": "/carteras",
+};
+
 const COMPANY_TAB_SLUGS = {
   Resumen: "resumen",
   Finanzas: "finanzas",
@@ -284,23 +291,33 @@ function App() {
     Promise.resolve().then(() => {
       if (cancelled) return;
       const path = (location.pathname || "/").toLowerCase().replace(/\/+$/, "") || "/";
-      const params = new URLSearchParams(location.search || "");
+      if (PATH_ALIASES[path]) {
+        navigate(`${PATH_ALIASES[path]}${location.search || ""}`, { replace: true });
+        return;
+      }
 
+      const params = new URLSearchParams(location.search || "");
       const empMatch = location.pathname.match(/^\/empresa\/([^/]+)(?:\/([^/]+))?/i);
       if (empMatch) {
         const urlTicker = decodeURIComponent(empMatch[1]).toUpperCase();
         const slug = (empMatch[2] || "resumen").toLowerCase();
         const targetTab = SLUG_TO_COMPANY_TAB[slug] || "Resumen";
         const sub = params.get("subtab");
+        const urlPeriod = params.get("period");
+        const targetPeriod =
+          urlPeriod === "quarterly" ? "quarterly" : urlPeriod === "annual" ? "annual" : period;
         if (targetTab === "Valoracion" && (sub === "multiplos" || sub === "modelos" || sub === "competidores")) {
           setValuationSubTab(sub);
         } else if (targetTab === "Valoracion" && !sub) {
           setValuationSubTab("multiplos");
         }
+        if (targetPeriod !== period) {
+          setPeriod(targetPeriod);
+        }
         setActiveSidebarTab(targetTab);
-        if (urlTicker && (urlTicker !== currentTicker || !hasLoadedCompany)) {
+        if (urlTicker && (urlTicker !== currentTicker || !hasLoadedCompany || targetPeriod !== period)) {
           setTickerInput(urlTicker);
-          executeSearchRef.current?.(urlTicker, period, false);
+          executeSearchRef.current?.(urlTicker, targetPeriod, false);
         }
         return;
       }
@@ -325,6 +342,8 @@ function App() {
 
       if (PATH_TO_GLOBAL_TAB[path]) {
         setActiveSidebarTab(PATH_TO_GLOBAL_TAB[path]);
+      } else if (path !== "/") {
+        navigate("/", { replace: true });
       }
     });
     return () => {
@@ -431,6 +450,8 @@ function App() {
       const subQ =
         activeSidebarTab === "Valoracion" && valuationSubTab && valuationSubTab !== "multiplos"
           ? `?subtab=${valuationSubTab}`
+          : activeSidebarTab === "Finanzas" && selectedPeriod === "quarterly"
+          ? "?period=quarterly"
           : "";
       navigate(`/empresa/${upperTicker}/${COMPANY_TAB_SLUGS[activeSidebarTab]}${subQ}`);
     }
@@ -518,7 +539,12 @@ function App() {
     setMobileMenuOpen(false);
     if (COMPANY_TAB_SLUGS[tabId]) {
       const sym = (opts.ticker || currentTicker || "AAPL").toUpperCase();
-      const subQ = tabId === "Valoracion" && nextSubTab !== "multiplos" ? `?subtab=${nextSubTab}` : "";
+      const subQ =
+        tabId === "Valoracion" && nextSubTab !== "multiplos"
+          ? `?subtab=${nextSubTab}`
+          : tabId === "Finanzas" && period === "quarterly"
+          ? "?period=quarterly"
+          : "";
       navigate(`/empresa/${sym}/${COMPANY_TAB_SLUGS[tabId]}${subQ}`);
     } else if (GLOBAL_TAB_PATHS[tabId]) {
       navigate(GLOBAL_TAB_PATHS[tabId]);
