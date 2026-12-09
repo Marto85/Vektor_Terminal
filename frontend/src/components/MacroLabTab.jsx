@@ -32,17 +32,21 @@ const SERIES_COLORS = [
 ];
 
 const METRIC_CATALOG = [
-  // Índices Nominales vs Reales (CPI)
-  { key: "sp500_nom", label: "S&P 500 (Nominal)", group: "Índices USA (Nominal vs. Real)", unit: "pts", canBase100: true },
-  { key: "sp500_real", label: "S&P 500 Real (Ajustado Inflación CPI)", group: "Índices USA (Nominal vs. Real)", unit: "pts", canBase100: true },
-  { key: "ndx_nom", label: "Nasdaq 100 (Nominal)", group: "Índices USA (Nominal vs. Real)", unit: "pts", canBase100: true },
-  { key: "ndx_real", label: "Nasdaq 100 Real (Ajustado Inflación CPI)", group: "Índices USA (Nominal vs. Real)", unit: "pts", canBase100: true },
-  { key: "ixic_nom", label: "Nasdaq Composite (Nominal)", group: "Índices USA (Nominal vs. Real)", unit: "pts", canBase100: true },
-  { key: "ixic_real", label: "Nasdaq Composite Real (CPI)", group: "Índices USA (Nominal vs. Real)", unit: "pts", canBase100: true },
-  { key: "dji_nom", label: "Dow Jones Industrial (Nominal)", group: "Índices USA (Nominal vs. Real)", unit: "pts", canBase100: true },
-  { key: "dji_real", label: "Dow Jones Real (Ajustado CPI)", group: "Índices USA (Nominal vs. Real)", unit: "pts", canBase100: true },
-  { key: "rut_nom", label: "Russell 2000 Small Caps (Nominal)", group: "Índices USA (Nominal vs. Real)", unit: "pts", canBase100: true },
-  { key: "rut_real", label: "Russell 2000 Real (Ajustado CPI)", group: "Índices USA (Nominal vs. Real)", unit: "pts", canBase100: true },
+  // Índices USA (Ajustables por CPI)
+  { key: "sp500_nom", label: "S&P 500 (Nominal)", group: "Índices USA", unit: "pts", canBase100: true, inflationMode: "nom" },
+  { key: "sp500_real", label: "S&P 500 Real (Ajustado CPI)", group: "Índices USA", unit: "pts", canBase100: true, inflationMode: "real" },
+  { key: "ndx_nom", label: "Nasdaq 100 (Nominal)", group: "Índices USA", unit: "pts", canBase100: true, inflationMode: "nom" },
+  { key: "ndx_real", label: "Nasdaq 100 Real (Ajustado CPI)", group: "Índices USA", unit: "pts", canBase100: true, inflationMode: "real" },
+  { key: "ixic_nom", label: "Nasdaq Composite (Nominal)", group: "Índices USA", unit: "pts", canBase100: true, inflationMode: "nom" },
+  { key: "ixic_real", label: "Nasdaq Composite Real (Ajustado CPI)", group: "Índices USA", unit: "pts", canBase100: true, inflationMode: "real" },
+  { key: "dji_nom", label: "Dow Jones Industrial (Nominal)", group: "Índices USA", unit: "pts", canBase100: true, inflationMode: "nom" },
+  { key: "dji_real", label: "Dow Jones Real (Ajustado CPI)", group: "Índices USA", unit: "pts", canBase100: true, inflationMode: "real" },
+  { key: "rut_nom", label: "Russell 2000 Small Caps (Nominal)", group: "Índices USA", unit: "pts", canBase100: true, inflationMode: "nom" },
+  { key: "rut_real", label: "Russell 2000 Real (Ajustado CPI)", group: "Índices USA", unit: "pts", canBase100: true, inflationMode: "real" },
+
+  // Valuación Histórica S&P 500
+  { key: "sp500_pe", label: "S&P 500 P/E Trailing (LTM)", group: "Valuación Histórica", unit: "x", canBase100: false },
+  { key: "sp500_cape", label: "S&P 500 Shiller CAPE (PE10)", group: "Valuación Histórica", unit: "x", canBase100: false },
 
   // Retornos Móviles (12M, 3Y, 5Y, 10Y CAGR)
   { key: "ndx_ret_1y", label: "Nasdaq 100 Retorno Móvil 12 Meses (%)", group: "Retornos Móviles (Rolling 12M / 3Y / 5Y / 10Y)", unit: "%", canBase100: false, isRolling: true },
@@ -69,8 +73,8 @@ const METRIC_CATALOG = [
   { key: "gold_sp500", label: "Ratio Oro / S&P 500 (Activos Reales vs. Acciones)", group: "Ratios Inter-Mercado y Liquidez", unit: "ratio", canBase100: true },
   { key: "copper_gold", label: "Ratio Cobre / Oro (Actividad Cíclica vs. Refugio)", group: "Ratios Inter-Mercado y Liquidez", unit: "ratio", canBase100: true },
   { key: "sp500_m2", label: "Liquidez: S&P 500 / Masa Monetaria M2", group: "Ratios Inter-Mercado y Liquidez", unit: "ratio", canBase100: true },
-  { key: "gold_nom", label: "Oro Spot / Futuros (US$ / oz Nominal)", group: "Ratios Inter-Mercado y Liquidez", unit: "US$", canBase100: true },
-  { key: "gold_real", label: "Oro Real Ajustado por Inflación CPI (US$)", group: "Ratios Inter-Mercado y Liquidez", unit: "US$", canBase100: true },
+  { key: "gold_nom", label: "Oro Spot / Futuros (US$ / oz Nominal)", group: "Ratios Inter-Mercado y Liquidez", unit: "US$", canBase100: true, inflationMode: "nom" },
+  { key: "gold_real", label: "Oro Real Ajustado por Inflación CPI (US$)", group: "Ratios Inter-Mercado y Liquidez", unit: "US$", canBase100: true, inflationMode: "real" },
 
   // Monedas Globales
   { key: "dxy", label: "Índice Dólar Global (DXY)", group: "Monedas Globales", unit: "pts", canBase100: true },
@@ -217,8 +221,11 @@ export default function MacroLabTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const [activeMetrics, setActiveMetrics] = useState(["sp500_nom", "sp500_real"]);
-  const [metricToAdd, setMetricToAdd] = useState("ndx_nom");
+  const [activeMetrics, setActiveMetrics] = useState(["sp500_real", "ndx_real"]);
+  const [metricToAdd, setMetricToAdd] = useState("ndx_real");
+  const [adjustInflation, setAdjustInflation] = useState(true);
+  const [selectedPeCode, setSelectedPeCode] = useState("SP500");
+  const [peChartRange, setPeChartRange] = useState("15y");
   const [timeRange, setTimeRange] = useState("20y");
   const [scaleMode, setScaleMode] = useState("base100"); // 'base100' | 'raw' | 'dual'
   const [showMeanLine, setShowMeanLine] = useState(false);
@@ -429,12 +436,40 @@ export default function MacroLabTab() {
     );
   }
 
-  const dailyPeInfo = macroData?.daily_indices_pe || { indices: [], daily_history: [] };
+  const dailyPeInfo = macroData?.daily_indices_pe || { indices: [], daily_history: [], historical_pe: {} };
   const groupedCatalog = METRIC_CATALOG.reduce((acc, item) => {
+    if (adjustInflation && item.inflationMode === "nom") return acc;
+    if (!adjustInflation && item.inflationMode === "real") return acc;
     acc[item.group] = acc[item.group] || [];
     acc[item.group].push(item);
     return acc;
   }, {});
+
+  const handleToggleInflation = () => {
+    const next = !adjustInflation;
+    setAdjustInflation(next);
+    const swapKey = (k) => {
+      if (next && k.endsWith("_nom")) return k.replace(/_nom$/, "_real");
+      if (!next && k.endsWith("_real")) return k.replace(/_real$/, "_nom");
+      return k;
+    };
+    setActiveMetrics((prev) => [...new Set(prev.map(swapKey))]);
+    setMetricToAdd((prev) => swapKey(prev));
+  };
+
+  const selectedPeData =
+    selectedPeCode && dailyPeInfo.historical_pe
+      ? dailyPeInfo.historical_pe[selectedPeCode]
+      : null;
+
+  const peChartPoints = (() => {
+    if (!selectedPeData || !Array.isArray(selectedPeData.points)) return [];
+    const pts = selectedPeData.points;
+    if (peChartRange === "max") return pts;
+    const years = peChartRange === "5y" ? 5 : peChartRange === "10y" ? 10 : 15;
+    const cutoffYr = String(new Date().getFullYear() - years);
+    return pts.filter((p) => String(p.date).slice(0, 4) >= cutoffYr);
+  })();
 
   return (
     <div className="space-y-6 text-xs">
@@ -533,9 +568,28 @@ export default function MacroLabTab() {
       <div className="bg-white border border-gray-200 rounded-xl shadow-sm p-5 space-y-4">
         {/* Encabezado del constructor con botón de guía técnica */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-100">
-          <span className="font-bold text-gray-900">
-            Constructor Multi-Serie Personalizado
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-bold text-gray-900">
+              Constructor Multi-Serie Personalizado
+            </span>
+            <button
+              type="button"
+              onClick={handleToggleInflation}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
+                adjustInflation
+                  ? "bg-orange-50 border-orange-300 text-orange-700"
+                  : "bg-gray-100 border-gray-300 text-gray-600"
+              }`}
+              title="Alterna entre precios reales ajustados por inflación (CPI) y precios nominales"
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  adjustInflation ? "bg-orange-500" : "bg-gray-400"
+                }`}
+              />
+              Ajustar por inflación (CPI): {adjustInflation ? "Sí (Real)" : "No (Nominal)"}
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => setShowTechnicalGuide((prev) => !prev)}
@@ -895,6 +949,145 @@ export default function MacroLabTab() {
             </tbody>
           </table>
         </div>
+
+        {/* GRÁFICO HISTÓRICO INTERACTIVO DE P/E DEL ÍNDICE SELECCIONADO */}
+        {selectedPeData && (
+          <div className="p-5 border-t border-gray-200 bg-gray-50/50 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-gray-900 text-orange-400 font-bold text-[10px]">
+                    {selectedPeData.proxy}
+                  </span>
+                  <h4 className="text-sm font-bold text-gray-900">
+                    Evolución Histórica P/E — {selectedPeData.name}
+                  </h4>
+                </div>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  Fuente: {selectedPeData.source} · Comparación contra medias históricas (5Y, 10Y, 15Y)
+                </p>
+              </div>
+
+              <div className="flex items-center gap-1 bg-white border border-gray-200 rounded-lg p-0.5">
+                {["5y", "10y", "15y", "max"].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setPeChartRange(r)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold uppercase cursor-pointer transition-colors ${
+                      peChartRange === r
+                        ? "bg-orange-500 text-white"
+                        : "text-gray-600 hover:bg-gray-100"
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Tarjetas resumen de P/E actual vs medias 5Y / 10Y / 15Y */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              <div className="bg-white border border-gray-200 rounded-lg px-3 py-2">
+                <div className="text-[10px] font-bold uppercase text-gray-400">P/E Actual</div>
+                <div className="text-sm font-bold text-gray-900 tabular-nums mt-0.5">
+                  {selectedPeData.current_pe != null ? `${selectedPeData.current_pe.toFixed(2)}x` : "-"}
+                </div>
+              </div>
+              <div className="bg-white border border-blue-200 rounded-lg px-3 py-2">
+                <div className="text-[10px] font-bold uppercase text-blue-600">Media 5 Años</div>
+                <div className="text-sm font-bold text-gray-900 tabular-nums mt-0.5">
+                  {selectedPeData.averages?.["5y"] != null ? `${selectedPeData.averages["5y"].toFixed(2)}x` : "-"}
+                </div>
+              </div>
+              <div className="bg-white border border-emerald-200 rounded-lg px-3 py-2">
+                <div className="text-[10px] font-bold uppercase text-emerald-700">Media 10 Años</div>
+                <div className="text-sm font-bold text-gray-900 tabular-nums mt-0.5">
+                  {selectedPeData.averages?.["10y"] != null ? `${selectedPeData.averages["10y"].toFixed(2)}x` : "-"}
+                </div>
+              </div>
+              <div className="bg-white border border-violet-200 rounded-lg px-3 py-2">
+                <div className="text-[10px] font-bold uppercase text-violet-700">Media 15 Años</div>
+                <div className="text-sm font-bold text-gray-900 tabular-nums mt-0.5">
+                  {selectedPeData.averages?.["15y"] != null ? `${selectedPeData.averages["15y"].toFixed(2)}x` : "-"}
+                </div>
+              </div>
+              <div className="bg-white border border-gray-200 rounded-lg px-3 py-2">
+                <div className="text-[10px] font-bold uppercase text-gray-500">Ref. Histórica</div>
+                <div className="text-sm font-bold text-gray-900 tabular-nums mt-0.5">
+                  {selectedPeData.ref_hist_avg != null ? `${selectedPeData.ref_hist_avg.toFixed(1)}x` : "-"}
+                </div>
+              </div>
+            </div>
+
+            {peChartPoints.length > 0 ? (
+              <div className="h-64 w-full bg-white border border-gray-200 rounded-xl p-3">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart data={peChartPoints} margin={{ top: 10, right: 20, left: 0, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis dataKey="date" tick={{ fontSize: 10, fill: "#6b7280" }} minTickGap={24} />
+                    <YAxis
+                      tick={{ fontSize: 10, fill: "#6b7280" }}
+                      domain={["auto", "auto"]}
+                      tickFormatter={(v) => `${v}x`}
+                    />
+                    <Tooltip
+                      formatter={(val, name) => [`${Number(val).toFixed(2)}x`, name === "cape" ? "CAPE (PE10)" : "P/E LTM"]}
+                      labelFormatter={(lbl) => `Fecha: ${lbl}`}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="pe"
+                      name="pe"
+                      stroke="#f97316"
+                      strokeWidth={2}
+                      dot={peChartPoints.length <= 20}
+                    />
+                    {peChartPoints.some((p) => p.cape != null) && (
+                      <Line
+                        type="monotone"
+                        dataKey="cape"
+                        name="cape"
+                        stroke="#64748b"
+                        strokeWidth={1.5}
+                        strokeDasharray="4 4"
+                        dot={false}
+                      />
+                    )}
+                    {selectedPeData.averages?.["5y"] != null && (
+                      <ReferenceLine
+                        y={selectedPeData.averages["5y"]}
+                        stroke="#2563eb"
+                        strokeDasharray="4 4"
+                        label={{ value: `5Y: ${selectedPeData.averages["5y"]}x`, position: "insideTopLeft", fill: "#2563eb", fontSize: 10 }}
+                      />
+                    )}
+                    {selectedPeData.averages?.["10y"] != null && (
+                      <ReferenceLine
+                        y={selectedPeData.averages["10y"]}
+                        stroke="#10b981"
+                        strokeDasharray="4 4"
+                        label={{ value: `10Y: ${selectedPeData.averages["10y"]}x`, position: "insideBottomLeft", fill: "#047857", fontSize: 10 }}
+                      />
+                    )}
+                    {selectedPeData.averages?.["15y"] != null && (
+                      <ReferenceLine
+                        y={selectedPeData.averages["15y"]}
+                        stroke="#8b5cf6"
+                        strokeDasharray="4 4"
+                        label={{ value: `15Y: ${selectedPeData.averages["15y"]}x`, position: "insideTopRight", fill: "#6d28d9", fontSize: 10 }}
+                      />
+                    )}
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <div className="bg-white border border-gray-200 rounded-xl p-6 text-center text-gray-500 text-xs">
+                Todavía no hay suficientes snapshots diarios acumulados para este índice.
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* BLOQUE 3: VALUACIÓN DIARIA DE ÍNDICES GLOBALES (P/E ACTUALIZADO DIARIAMENTE) */}
@@ -905,6 +1098,9 @@ export default function MacroLabTab() {
             <h3 className="text-sm font-bold text-gray-900">
               P/E Actual de los Principales Índices (Registro Diario Automático)
             </h3>
+            <span className="hidden sm:inline-block px-2 py-0.5 rounded bg-orange-50 text-orange-700 border border-orange-200 text-[10px] font-semibold">
+              Hacé clic en un índice para ver su gráfico histórico
+            </span>
           </div>
           <span className="text-[11px] text-gray-500 flex items-center gap-1">
             <Calendar className="w-3.5 h-3.5" /> Último snapshot diario:{" "}
@@ -929,8 +1125,17 @@ export default function MacroLabTab() {
             <tbody className="divide-y divide-gray-100">
               {(dailyPeInfo.indices || []).map((idxRow) => {
                 const prem = idxRow.vs_hist_avg_pct;
+                const isSelected = selectedPeCode === idxRow.code;
                 return (
-                  <tr key={idxRow.code} className="hover:bg-gray-50">
+                  <tr
+                    key={idxRow.code}
+                    onClick={() => setSelectedPeCode(idxRow.code)}
+                    className={`cursor-pointer transition-colors ${
+                      isSelected
+                        ? "bg-orange-50/70 border-l-2 border-orange-500"
+                        : "hover:bg-gray-50"
+                    }`}
+                  >
                     <td className="py-2.5 px-4 text-left font-bold text-gray-900">
                       {idxRow.name}
                     </td>
@@ -973,6 +1178,145 @@ export default function MacroLabTab() {
             </tbody>
           </table>
         </div>
+
+        {/* GRÁFICO HISTÓRICO INTERACTIVO DE P/E DEL ÍNDICE SELECCIONADO */}
+        {selectedPeData && (
+          <div className="p-5 border-t border-gray-200 bg-gray-50/50 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-gray-900 text-orange-400 font-bold text-[10px]">
+                    {selectedPeData.proxy}
+                  </span>
+                  <h4 className="text-sm font-bold text-gray-900">
+                    Evolución Histórica P/E — {selectedPeData.name}
+                  </h4>
+                </div>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  Fuente: {selectedPeData.source} · Comparación contra medias históricas (5Y, 10Y, 15Y)
+                </p>
+              </div>
+
+              <div className="flex items-center gap-1 bg-white border border-gray-200 rounded-lg p-0.5">
+                {["5y", "10y", "15y", "max"].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setPeChartRange(r)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold uppercase cursor-pointer transition-colors ${
+                      peChartRange === r
+                        ? "bg-orange-500 text-white"
+                        : "text-gray-600 hover:bg-gray-100"
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Tarjetas resumen de P/E actual vs medias 5Y / 10Y / 15Y */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              <div className="bg-white border border-gray-200 rounded-lg px-3 py-2">
+                <div className="text-[10px] font-bold uppercase text-gray-400">P/E Actual</div>
+                <div className="text-sm font-bold text-gray-900 tabular-nums mt-0.5">
+                  {selectedPeData.current_pe != null ? `${selectedPeData.current_pe.toFixed(2)}x` : "-"}
+                </div>
+              </div>
+              <div className="bg-white border border-blue-200 rounded-lg px-3 py-2">
+                <div className="text-[10px] font-bold uppercase text-blue-600">Media 5 Años</div>
+                <div className="text-sm font-bold text-gray-900 tabular-nums mt-0.5">
+                  {selectedPeData.averages?.["5y"] != null ? `${selectedPeData.averages["5y"].toFixed(2)}x` : "-"}
+                </div>
+              </div>
+              <div className="bg-white border border-emerald-200 rounded-lg px-3 py-2">
+                <div className="text-[10px] font-bold uppercase text-emerald-700">Media 10 Años</div>
+                <div className="text-sm font-bold text-gray-900 tabular-nums mt-0.5">
+                  {selectedPeData.averages?.["10y"] != null ? `${selectedPeData.averages["10y"].toFixed(2)}x` : "-"}
+                </div>
+              </div>
+              <div className="bg-white border border-violet-200 rounded-lg px-3 py-2">
+                <div className="text-[10px] font-bold uppercase text-violet-700">Media 15 Años</div>
+                <div className="text-sm font-bold text-gray-900 tabular-nums mt-0.5">
+                  {selectedPeData.averages?.["15y"] != null ? `${selectedPeData.averages["15y"].toFixed(2)}x` : "-"}
+                </div>
+              </div>
+              <div className="bg-white border border-gray-200 rounded-lg px-3 py-2">
+                <div className="text-[10px] font-bold uppercase text-gray-500">Ref. Histórica</div>
+                <div className="text-sm font-bold text-gray-900 tabular-nums mt-0.5">
+                  {selectedPeData.ref_hist_avg != null ? `${selectedPeData.ref_hist_avg.toFixed(1)}x` : "-"}
+                </div>
+              </div>
+            </div>
+
+            {peChartPoints.length > 0 ? (
+              <div className="h-64 w-full bg-white border border-gray-200 rounded-xl p-3">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart data={peChartPoints} margin={{ top: 10, right: 20, left: 0, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis dataKey="date" tick={{ fontSize: 10, fill: "#6b7280" }} minTickGap={24} />
+                    <YAxis
+                      tick={{ fontSize: 10, fill: "#6b7280" }}
+                      domain={["auto", "auto"]}
+                      tickFormatter={(v) => `${v}x`}
+                    />
+                    <Tooltip
+                      formatter={(val, name) => [`${Number(val).toFixed(2)}x`, name === "cape" ? "CAPE (PE10)" : "P/E LTM"]}
+                      labelFormatter={(lbl) => `Fecha: ${lbl}`}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="pe"
+                      name="pe"
+                      stroke="#f97316"
+                      strokeWidth={2}
+                      dot={peChartPoints.length <= 20}
+                    />
+                    {peChartPoints.some((p) => p.cape != null) && (
+                      <Line
+                        type="monotone"
+                        dataKey="cape"
+                        name="cape"
+                        stroke="#64748b"
+                        strokeWidth={1.5}
+                        strokeDasharray="4 4"
+                        dot={false}
+                      />
+                    )}
+                    {selectedPeData.averages?.["5y"] != null && (
+                      <ReferenceLine
+                        y={selectedPeData.averages["5y"]}
+                        stroke="#2563eb"
+                        strokeDasharray="4 4"
+                        label={{ value: `5Y: ${selectedPeData.averages["5y"]}x`, position: "insideTopLeft", fill: "#2563eb", fontSize: 10 }}
+                      />
+                    )}
+                    {selectedPeData.averages?.["10y"] != null && (
+                      <ReferenceLine
+                        y={selectedPeData.averages["10y"]}
+                        stroke="#10b981"
+                        strokeDasharray="4 4"
+                        label={{ value: `10Y: ${selectedPeData.averages["10y"]}x`, position: "insideBottomLeft", fill: "#047857", fontSize: 10 }}
+                      />
+                    )}
+                    {selectedPeData.averages?.["15y"] != null && (
+                      <ReferenceLine
+                        y={selectedPeData.averages["15y"]}
+                        stroke="#8b5cf6"
+                        strokeDasharray="4 4"
+                        label={{ value: `15Y: ${selectedPeData.averages["15y"]}x`, position: "insideTopRight", fill: "#6d28d9", fontSize: 10 }}
+                      />
+                    )}
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <div className="bg-white border border-gray-200 rounded-xl p-6 text-center text-gray-500 text-xs">
+                Todavía no hay suficientes snapshots diarios acumulados para este índice.
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

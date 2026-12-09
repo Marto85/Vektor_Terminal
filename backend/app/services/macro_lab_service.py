@@ -68,6 +68,90 @@ def _to_float(val: Any) -> float | None:
         return None
 
 
+def _fetch_shiller_sp500_pe_monthly() -> tuple[dict[str, float], dict[str, float]]:
+    """Descarga serie mensual de P/E Trailing y CAPE (PE10) del S&P 500 desde Robert Shiller / datasets."""
+    url = "https://raw.githubusercontent.com/datasets/s-and-p-500/main/data/data.csv"
+    try:
+        resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+        if resp.status_code != 200 or not resp.text:
+            return {}, {}
+        df = pd.read_csv(StringIO(resp.text))
+        pe_out: dict[str, float] = {}
+        cape_out: dict[str, float] = {}
+        for _, row in df.iterrows():
+            ym = str(row.get("Date") or "")[:7]
+            if ym < "1990-01":
+                continue
+            sp = _to_float(row.get("SP500"))
+            earn = _to_float(row.get("Earnings"))
+            cape = _to_float(row.get("PE10"))
+            if sp and earn and earn > 0:
+                pe = round(sp / earn, 2)
+                if 3.0 <= pe <= 150.0:
+                    pe_out[ym] = pe
+            if cape and 3.0 <= cape <= 150.0:
+                cape_out[ym] = round(cape, 2)
+        return pe_out, cape_out
+    except Exception:
+        return {}, {}
+
+
+_SIBLIS_MONTH_MAP = {
+    "jan": "01", "feb": "02", "mar": "03", "apr": "04", "may": "05", "jun": "06",
+    "jul": "07", "aug": "08", "sep": "09", "oct": "10", "nov": "11", "dec": "12",
+}
+
+
+def _parse_siblis_date(label: str) -> str | None:
+    parts = str(label or "").strip().split()
+    if len(parts) != 2:
+        return None
+    a, b = parts[0], parts[1]
+    if a.isdigit() and len(a) == 4 and b[:3].lower() in _SIBLIS_MONTH_MAP:
+        return f"{a}-{_SIBLIS_MONTH_MAP[b[:3].lower()]}"
+    if b.isdigit() and len(b) == 4 and a[:3].lower() in _SIBLIS_MONTH_MAP:
+        return f"{b}-{_SIBLIS_MONTH_MAP[a[:3].lower()]}"
+    return None
+
+
+def _fetch_siblis_nasdaq_russell_annual_pe() -> dict[str, list[dict[str, Any]]]:
+    """Descarga cierres anuales (~10 años) de P/E Trailing para Nasdaq 100, Russell 2000 y US Large Cap desde Siblis."""
+    url = "https://siblisresearch.com/data/nasdaq-100-pe-ratio/"
+    try:
+        resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+        if resp.status_code != 200 or not resp.text:
+            return {}
+        tables = pd.read_html(StringIO(resp.text))
+        if len(tables) < 2:
+            return {}
+        tbl = tables[1]
+        cols = {str(c).strip().lower(): c for c in tbl.columns}
+        month_col = cols.get("month")
+        if month_col is None:
+            return {}
+        col_map = {
+            "NDX": next((c for k, c in cols.items() if "nasdaq" in k), None),
+            "RUT": next((c for k, c in cols.items() if "russell 2000" in k), None),
+            "SP500": next((c for k, c in cols.items() if "large cap" in k), None),
+        }
+        out: dict[str, list[dict[str, Any]]] = {k: [] for k, col in col_map.items() if col is not None}
+        for _, row in tbl.iterrows():
+            ym = _parse_siblis_date(str(row[month_col]))
+            if not ym:
+                continue
+            for code, col in col_map.items():
+                if col is None:
+                    continue
+                val = _to_float(row[col])
+                if val and 2.0 <= val <= 200.0:
+                    out[code].append({"date": ym, "pe": round(val, 2)})
+        for code in out:
+            out[code].sort(key=lambda x: x["date"])
+        return out
+    except Exception:
+        return {}
+
+
 def _fetch_fred_monthly(series_id: str) -> dict[str, float]:
     url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
     headers = {
@@ -327,7 +411,7 @@ def _update_daily_index_pe_snapshots(db: Session) -> dict[str, Any]:
 
 def build_macro_lab_payload(db: Session) -> dict[str, Any]:
     now = datetime.utcnow()
-    cache_key = "macro_lab_v4"
+    cache_key = "macro_lab_v5"
     ttl = timedelta(hours=24)
 
     cached_row = db.query(MacroSeriesCache).filter(MacroSeriesCache.cache_key == cache_key).first()
@@ -353,10 +437,14 @@ def build_macro_lab_payload(db: Session) -> dict[str, Any]:
                 k: pool.submit(_fetch_fred_monthly, sid)
                 for k, sid in FRED_SERIES.items()
             }
+            shiller_fut = pool.submit(_fetch_shiller_sp500_pe_monthly)
+            siblis_fut = pool.submit(_fetch_siblis_nasdaq_russell_annual_pe)
             for alias, fut in yf_futures.items():
                 yf_data[alias] = fut.result()
             for k, fut in fred_futures.items():
                 fred_data[k] = fut.result()
+            shiller_pe_map, shiller_cape_map = shiller_fut.result()
+            siblis_annual = siblis_fut.result()
 
         if len(fred_data.get("cpi", {})) < 24:
             fred_data["cpi"] = _fetch_worldbank_us_indicator_monthly("FP.CPI.TOTL", scale_div=1.0, annual_growth=1.028)
@@ -518,13 +606,25 @@ def build_macro_lab_payload(db: Session) -> dict[str, Any]:
                 "usd_jpy": yf_data.get("usd_jpy", {}).get(m),
                 "usd_brl": yf_data.get("usd_brl", {}).get(m),
                 "usd_ars": yf_data.get("usd_ars", {}).get(m),
+                "sp500_pe": shiller_pe_map.get(m),
+                "sp500_cape": shiller_cape_map.get(m),
             }
             for k, v in series_bundle.items():
                 if v is not None:
                     row[k] = round(float(v), 4) if abs(float(v)) < 10 else round(float(v), 2)
             timeline.append(row)
 
-        base_payload = {"timeline": timeline}
+        sp500_hist_pts = [
+            {"date": ym, "pe": shiller_pe_map[ym], **({"cape": shiller_cape_map[ym]} if ym in shiller_cape_map else {})}
+            for ym in sorted(shiller_pe_map.keys())
+            if ym >= "2006-01"
+        ]
+        historical_pe_base = {
+            "SP500": {"source": "Robert Shiller (Mensual)", "granularity": "monthly", "points": sp500_hist_pts},
+            "NDX": {"source": "Siblis Research (Anual)", "granularity": "annual", "points": siblis_annual.get("NDX", [])},
+            "RUT": {"source": "Siblis Research (Anual)", "granularity": "annual", "points": siblis_annual.get("RUT", [])},
+        }
+        base_payload = {"timeline": timeline, "historical_pe_base": historical_pe_base}
 
         if len(sp500_real) > 24 and len(gold_nom) > 24:
             try:
@@ -534,6 +634,53 @@ def build_macro_lab_payload(db: Session) -> dict[str, Any]:
                 db.rollback()
 
     daily_pe_data = _update_daily_index_pe_snapshots(db)
+    hist_pe_base = base_payload.get("historical_pe_base") or {}
+    historical_pe_out: dict[str, Any] = {}
+    for idx_row in daily_pe_data["indices"]:
+        code = idx_row["code"]
+        base_entry = hist_pe_base.get(code)
+        pts = list(base_entry["points"]) if base_entry and base_entry.get("points") else []
+        if not pts:
+            # Fallback a snapshots diarios propios de Vektor
+            pts = [
+                {"date": pt["date"], "pe": pt[code]}
+                for pt in daily_pe_data.get("daily_history", [])
+                if code in pt and pt[code] is not None
+            ]
+            src_label = "Vektor Diario (Snapshots)"
+            gran = "daily"
+        else:
+            src_label = base_entry["source"]
+            gran = base_entry["granularity"]
+            if idx_row.get("pe_trailing") is not None:
+                cur_ym = str(idx_row.get("last_date") or "")[:7]
+                if cur_ym and (not pts or pts[-1]["date"][:7] < cur_ym):
+                    pts.append({"date": idx_row["last_date"], "pe": idx_row["pe_trailing"]})
+
+        # Calcular promedios móviles/históricos 5Y, 10Y y 15Y según fechas disponibles
+        avgs: dict[str, float | None] = {"5y": None, "10y": None, "15y": None}
+        if len(pts) >= 2:
+            now_yr = datetime.utcnow().year
+            for yrs, key in ((5, "5y"), (10, "10y"), (15, "15y")):
+                cutoff_yr = str(now_yr - yrs)
+                sub = [p["pe"] for p in pts if str(p["date"])[:4] >= cutoff_yr and p.get("pe") is not None]
+                oldest_yr = str(pts[0]["date"])[:4]
+                if sub and oldest_yr <= cutoff_yr:
+                    avgs[key] = round(mean(sub), 2)
+
+        historical_pe_out[code] = {
+            "code": code,
+            "name": idx_row["name"],
+            "proxy": idx_row["proxy"],
+            "source": src_label,
+            "granularity": gran,
+            "current_pe": idx_row.get("pe_trailing"),
+            "ref_hist_avg": idx_row.get("hist_pe_avg"),
+            "averages": avgs,
+            "points": pts,
+        }
+    daily_pe_data["historical_pe"] = historical_pe_out
+
     sp500_row = next((r for r in daily_pe_data["indices"] if r["code"] == "SP500"), None)
     sp500_ey = sp500_row["earnings_yield_pct"] if sp500_row else None
 
