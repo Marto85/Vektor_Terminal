@@ -228,7 +228,7 @@ export default function MacroLabTab() {
   useEffect(() => {
     let cancelled = false;
     apiClient
-      .get("/macro-lab")
+      .get("/macro-lab", { timeout: 75000 })
       .then((res) => {
         if (!cancelled) setMacroData(res.data);
       })

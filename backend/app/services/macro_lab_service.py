@@ -198,8 +198,8 @@ def _fetch_single_etf_valuation(item: dict[str, Any]) -> dict[str, Any] | None:
         elif div_y is not None:
             dy_val = round(float(div_y), 2)
 
-        pe_t_val = round(float(pe_t), 2) if pe_t and float(pe_t) > 0 else None
-        pe_f_val = round(float(pe_f), 2) if pe_f and float(pe_f) > 0 else None
+        pe_t_val = round(float(pe_t), 2) if pe_t and float(pe_t) >= 2.0 else None
+        pe_f_val = round(float(pe_f), 2) if pe_f and float(pe_f) >= 2.0 else None
 
         ey_val = round((100.0 / pe_t_val), 2) if pe_t_val else None
         px_val = round(float(price), 2) if price else None
@@ -227,27 +227,42 @@ def _update_daily_index_pe_snapshots(db: Session) -> dict[str, Any]:
         .filter(IndexValuationSnapshot.snapshot_date == today_str)
         .all()
     )
-    existing_codes = {str(row.index_code) for row in existing_today}
+    existing_by_code = {str(row.index_code): row for row in existing_today}
 
-    missing_items = [item for item in INDEX_ETFS if item["code"] not in existing_codes]
+    missing_items = [
+        item for item in INDEX_ETFS
+        if item["code"] not in existing_by_code or existing_by_code[item["code"]].pe_trailing is None
+    ]
     if missing_items:
         with ThreadPoolExecutor(max_workers=6) as pool:
             fetched_snaps = list(pool.map(_fetch_single_etf_valuation, missing_items))
         for snap_data in fetched_snaps:
             if not snap_data:
                 continue
-            db.add(
-                IndexValuationSnapshot(
-                    snapshot_date=today_str,
-                    index_code=snap_data["index_code"],
-                    proxy_ticker=snap_data["proxy_ticker"],
-                    price=snap_data["price"],
-                    pe_trailing=snap_data["pe_trailing"],
-                    pe_forward=snap_data["pe_forward"],
-                    earnings_yield_pct=snap_data["earnings_yield_pct"],
-                    dividend_yield_pct=snap_data["dividend_yield_pct"],
+            existing_row = existing_by_code.get(snap_data["index_code"])
+            if existing_row is not None:
+                if snap_data["price"] is not None:
+                    existing_row.price = snap_data["price"]
+                if snap_data["pe_trailing"] is not None:
+                    existing_row.pe_trailing = snap_data["pe_trailing"]
+                    existing_row.earnings_yield_pct = snap_data["earnings_yield_pct"]
+                if snap_data["pe_forward"] is not None:
+                    existing_row.pe_forward = snap_data["pe_forward"]
+                if snap_data["dividend_yield_pct"] is not None:
+                    existing_row.dividend_yield_pct = snap_data["dividend_yield_pct"]
+            else:
+                db.add(
+                    IndexValuationSnapshot(
+                        snapshot_date=today_str,
+                        index_code=snap_data["index_code"],
+                        proxy_ticker=snap_data["proxy_ticker"],
+                        price=snap_data["price"],
+                        pe_trailing=snap_data["pe_trailing"],
+                        pe_forward=snap_data["pe_forward"],
+                        earnings_yield_pct=snap_data["earnings_yield_pct"],
+                        dividend_yield_pct=snap_data["dividend_yield_pct"],
+                    )
                 )
-            )
             try:
                 db.commit()
             except IntegrityError:
@@ -279,9 +294,10 @@ def _update_daily_index_pe_snapshots(db: Session) -> dict[str, Any]:
         code = item["code"]
         snaps = by_code.get(code, [])
         latest = snaps[-1] if snaps else None
-        pe_curr = _to_float(getattr(latest, "pe_trailing", None)) if latest else None
-        pe_fwd = _to_float(getattr(latest, "pe_forward", None)) if latest else None
-        ey_curr = _to_float(getattr(latest, "earnings_yield_pct", None)) if latest else None
+        latest_with_pe = next((s for s in reversed(snaps) if _to_float(getattr(s, "pe_trailing", None)) is not None), latest)
+        pe_curr = _to_float(getattr(latest_with_pe, "pe_trailing", None)) if latest_with_pe else None
+        pe_fwd = _to_float(getattr(latest_with_pe, "pe_forward", None)) if latest_with_pe else None
+        ey_curr = _to_float(getattr(latest_with_pe, "earnings_yield_pct", None)) if latest_with_pe else None
         px_curr = _to_float(getattr(latest, "price", None)) if latest else None
         dy_curr = _to_float(getattr(latest, "dividend_yield_pct", None)) if latest else None
         hist_avg = float(item["hist_pe_avg"])
@@ -312,7 +328,7 @@ def _update_daily_index_pe_snapshots(db: Session) -> dict[str, Any]:
 def build_macro_lab_payload(db: Session) -> dict[str, Any]:
     now = datetime.utcnow()
     cache_key = "macro_lab_v4"
-    ttl = timedelta(hours=12)
+    ttl = timedelta(hours=24)
 
     cached_row = db.query(MacroSeriesCache).filter(MacroSeriesCache.cache_key == cache_key).first()
     base_payload: dict[str, Any] | None = None
