@@ -22,3 +22,96 @@ def test_etapa1_gurus_catalog_integrity_and_db_models():
     assert GURUS_BY_CIK["0001336528"]["manager_name"] == "Bill Ackman"
     assert GuruPortfolioCache.__tablename__ in Base.metadata.tables
     assert CusipTickerMap.__tablename__ in Base.metadata.tables
+
+
+def test_etapa2_directory_searches_both_fund_and_manager():
+    from app.services.gurus_service import list_gurus_directory
+
+    res_ackman = list_gurus_directory(q="Ackman")
+    assert res_ackman["total_matched"] == 1
+    garp = next(c for c in res_ackman["categories"] if c["id"] == "garp")
+    assert garp["items"][0]["fund_name"].startswith("Pershing Square")
+
+    res_burry = list_gurus_directory(q="Burry")
+    assert res_burry["total_matched"] == 1
+    assert res_burry["categories"][1]["items"][0]["cik"] == "0001649339"
+
+
+def test_etapa2_parse_13f_xml_scale_consolidation_and_qoq():
+    from app.services.gurus_service import compute_qoq_holdings, parse_13f_infotable_xml
+
+    # XML post-2023 (USD exactos) con 2 sub-managers para el mismo CUSIP de AAPL
+    xml_curr = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <informationTable xmlns="http://www.sec.gov/edgar/document/thirteenf/informationtable">
+      <infoTable>
+        <nameOfIssuer>APPLE INC</nameOfIssuer>
+        <titleOfClass>COM</titleOfClass>
+        <cusip>037833100</cusip>
+        <value>200000000</value>
+        <shrsOrPrnAmt><sshPrnamt>1000000</sshPrnamt><sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt>
+      </infoTable>
+      <infoTable>
+        <nameOfIssuer>APPLE INC</nameOfIssuer>
+        <titleOfClass>COM</titleOfClass>
+        <cusip>037833100</cusip>
+        <value>100000000</value>
+        <shrsOrPrnAmt><sshPrnamt>500000</sshPrnamt><sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt>
+      </infoTable>
+      <infoTable>
+        <nameOfIssuer>ALPHABET INC</nameOfIssuer>
+        <titleOfClass>CL A</titleOfClass>
+        <cusip>02079K305</cusip>
+        <value>50000000</value>
+        <shrsOrPrnAmt><sshPrnamt>250000</sshPrnamt><sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt>
+      </infoTable>
+    </informationTable>"""
+
+    # XML pre-2023 (en miles USD) con AAPL (1,200,000 sh -> add) y META (vendida -> exit)
+    xml_prev = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <informationTable xmlns="http://www.sec.gov/edgar/document/thirteenf/informationtable">
+      <infoTable>
+        <nameOfIssuer>APPLE INC</nameOfIssuer>
+        <titleOfClass>COM</titleOfClass>
+        <cusip>037833100</cusip>
+        <value>200000</value>
+        <shrsOrPrnAmt><sshPrnamt>1200000</sshPrnamt><sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt>
+      </infoTable>
+      <infoTable>
+        <nameOfIssuer>META PLATFORMS INC</nameOfIssuer>
+        <titleOfClass>CL A</titleOfClass>
+        <cusip>30303M102</cusip>
+        <value>80000</value>
+        <shrsOrPrnAmt><sshPrnamt>200000</sshPrnamt><sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt>
+      </infoTable>
+    </informationTable>"""
+
+    curr = parse_13f_infotable_xml(xml_curr, filing_date="2026-11-14")
+    prev = parse_13f_infotable_xml(xml_prev, filing_date="2022-11-14")
+
+    assert len(curr) == 2
+    aapl_c = next(r for r in curr if r["cusip"] == "037833100")
+    assert aapl_c["shares"] == 1_500_000.0
+    assert aapl_c["value_usd"] == 300_000_000.0
+    assert prev[0]["value_usd"] == 200_000_000.0  # miles * 1000
+
+    qoq = compute_qoq_holdings(
+        curr,
+        prev,
+        cusip_map={"037833100": {"ticker": "AAPL"}, "02079K305": {"ticker": "GOOGL"}, "30303M102": {"ticker": "META"}},
+    )
+    assert qoq["total_value_usd"] == 350_000_000.0
+    assert qoq["activity_counts"]["add"] == 1
+    assert qoq["activity_counts"]["new"] == 1
+    assert qoq["activity_counts"]["exit"] == 1
+
+    aapl_h = next(h for h in qoq["holdings"] if h["ticker"] == "AAPL")
+    assert aapl_h["action"] == "add"
+    assert aapl_h["shares_delta"] == 300_000.0
+    assert aapl_h["shares_delta_pct"] == 25.0
+
+    googl_h = next(h for h in qoq["holdings"] if h["ticker"] == "GOOGL")
+    assert googl_h["action"] == "new"
+
+    assert len(qoq["exits"]) == 1
+    assert qoq["exits"][0]["ticker"] == "META"
+    assert qoq["exits"][0]["action"] == "exit"
