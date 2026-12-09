@@ -120,7 +120,7 @@ def test_etapa2_parse_13f_xml_scale_consolidation_and_qoq():
 def test_etapa3_gurus_endpoints_with_auth(api_client, monkeypatch):
     from app.core.security import create_access_token
 
-    token = create_access_token({"sub": "1", "email": "admin@vektorterminal.local", "role": "superadmin"})
+    token = create_access_token(user_id=1, email="admin@vektorterminal.local", role="superadmin")
     headers = {"Authorization": f"Bearer {token}"}
 
     r_dir = api_client.get("/api/v1/gurus?q=Ackman", headers=headers)
