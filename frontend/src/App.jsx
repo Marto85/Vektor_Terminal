@@ -68,6 +68,7 @@ const ArgentinaTab = lazy(() => import("./components/ArgentinaTab"));
 const InvestmentThesisTab = lazy(() => import("./components/InvestmentThesisTab"));
 const OwnershipInsidersTab = lazy(() => import("./components/OwnershipInsidersTab"));
 const PortfoliosCRMTab = lazy(() => import("./components/PortfoliosCRMTab"));
+const GurusTab = lazy(() => import("./components/GurusTab"));
 
 const RECENT_STORAGE_KEY = "tf_recent_tickers_v1";
 
@@ -75,6 +76,7 @@ const GLOBAL_TAB_PATHS = {
   Inicio: "/",
   Carteras: "/carteras",
   Tablero: "/listas",
+  Gurus: "/gurus",
   Screener: "/screener",
   Comparador: "/comparador",
   Modelos: "/modelos",
@@ -143,6 +145,7 @@ function App() {
 
   const [activeSidebarTab, setActiveSidebarTab] = useState("Inicio");
   const [valuationSubTab, setValuationSubTab] = useState("multiplos");
+  const [selectedGuruCik, setSelectedGuruCik] = useState("");
   const [tableroInitialSubView, setTableroInitialSubView] = useState("lists");
   const [activeContentTab, setActiveContentTab] = useState(
     "Cuenta de Resultados",
@@ -286,6 +289,13 @@ function App() {
         return;
       }
 
+      const guruMatch = location.pathname.match(/^\/gurus(?:\/([^/]+))?/i);
+      if (guruMatch) {
+        setActiveSidebarTab("Gurus");
+        setSelectedGuruCik(guruMatch[1] ? decodeURIComponent(guruMatch[1]) : "");
+        return;
+      }
+
       if (PATH_TO_GLOBAL_TAB[path]) {
         setActiveSidebarTab(PATH_TO_GLOBAL_TAB[path]);
       }
@@ -315,6 +325,7 @@ function App() {
       name: "Listas de Seguimiento",
       icon: Bookmark,
     },
+    { id: "Gurus", name: "Gurús de inversión", icon: Users },
     { id: "Screener", name: "Screener", icon: Filter },
     { id: "Comparador", name: "Comparador", icon: Scale },
     { id: "Modelos", name: "Modelos de Valuación", icon: Calculator },
@@ -712,6 +723,7 @@ function App() {
       activeSidebarTab === "Inicio" ||
       activeSidebarTab === "Carteras" ||
       activeSidebarTab === "Tablero" ||
+      activeSidebarTab === "Gurus" ||
       activeSidebarTab === "Screener" ||
       activeSidebarTab === "Modelos" ||
       activeSidebarTab === "MacroLab" ||
@@ -731,6 +743,7 @@ function App() {
         activeSidebarTab === "Inicio" ||
         activeSidebarTab === "Carteras" ||
         activeSidebarTab === "Tablero" ||
+        activeSidebarTab === "Gurus" ||
         activeSidebarTab === "Screener" ||
         activeSidebarTab === "Modelos" ||
         activeSidebarTab === "MacroLab" ||
@@ -1984,6 +1997,25 @@ function App() {
                       setActiveSidebarTab("Valoracion");
                       executeSearch(upper, period, false);
                       navigate(`/empresa/${upper}/valoracion?subtab=modelos`);
+                    }}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            )}
+
+            {/* PESTAÑA: GURÚS DE INVERSIÓN (13F-HR) */}
+            {activeSidebarTab === "Gurus" && (
+              <ErrorBoundary key="Gurus" compact>
+                <Suspense fallback={<TabFallback />}>
+                  <GurusTab
+                    selectedCik={selectedGuruCik}
+                    onSelectGuru={(cik) => {
+                      setSelectedGuruCik(cik || "");
+                      navigate(cik ? `/gurus/${encodeURIComponent(cik)}` : "/gurus");
+                    }}
+                    onSelectTicker={(sym) => {
+                      setTickerInput(sym.toUpperCase());
+                      executeSearch(sym.toUpperCase(), period, true);
                     }}
                   />
                 </Suspense>
