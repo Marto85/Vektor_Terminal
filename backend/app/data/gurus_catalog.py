@@ -38,7 +38,7 @@ GURUS_CATALOG: list[GuruEntry] = [
     # GARP — Long-term compounders, low turnover, quality bias
     # =========================================================================
     {"cik": "0001067983", "fund_name": "Berkshire Hathaway Inc.", "manager_name": "Warren Buffett", "category": "garp"},
-    {"cik": "0001336528", "fund_name": "Pershing Square Capital Management, L.P.", "manager_name": "Bill Ackman", "category": "garp"},
+    {"cik": "0002026053", "fund_name": "Pershing Square Capital Management, L.P.", "manager_name": "Bill Ackman", "category": "garp"},
     {"cik": "0001167483", "fund_name": "Tiger Global Management, L.L.C.", "manager_name": "Chase Coleman", "category": "garp"},
     {"cik": "0001569205", "fund_name": "Fundsmith LLP", "manager_name": "Terry Smith", "category": "garp"},
     {"cik": "0001135730", "fund_name": "Coatue Management L.L.C.", "manager_name": "Philippe Laffont", "category": "garp"},
@@ -91,7 +91,7 @@ GURUS_CATALOG: list[GuruEntry] = [
     {"cik": "0001350694", "fund_name": "Bridgewater Associates, LP", "manager_name": "Ray Dalio / Nir Bar Dea", "category": "other"},
     {"cik": "0001029160", "fund_name": "Soros Fund Management, L.L.C.", "manager_name": "George Soros / Dawn Fitzpatrick", "category": "other"},
     {"cik": "0001037389", "fund_name": "Renaissance Technologies LLC", "manager_name": "Peter Brown / Jim Simons (legado)", "category": "other"},
-    {"cik": "0001048445", "fund_name": "Elliott Investment Management L.P.", "manager_name": "Paul Singer", "category": "other"},
+    {"cik": "0001791786", "fund_name": "Elliott Investment Management L.P.", "manager_name": "Paul Singer", "category": "other"},
     {"cik": "0001273087", "fund_name": "Millennium Management LLC", "manager_name": "Israel Englander", "category": "other"},
     {"cik": "0001536411", "fund_name": "Duquesne Family Office LLC", "manager_name": "Stanley Druckenmiller", "category": "other"},
     {"cik": "0001167557", "fund_name": "AQR Capital Management, LLC", "manager_name": "Cliff Asness", "category": "other"},

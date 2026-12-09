@@ -20,6 +20,9 @@ from app.data.gurus_catalog import GURU_CATEGORIES, GURUS_BY_CIK, GURUS_CATALOG
 from app.models.database import CusipTickerMap, GuruPortfolioCache, is_sqlite
 
 GURU_CHECK_TTL = timedelta(hours=24)
+US_FIGI_EXCH = {"US", "UN", "UW", "UQ", "UA", "UP", "UR", "UF", "UC", "UV"}
+US_YAHOO_PRIMARY_EXCH = {"NYQ", "NMS", "NGM", "NCM", "ASE"}
+US_YAHOO_ALL_EXCH = US_YAHOO_PRIMARY_EXCH | {"PCX", "BTS", "OBB", "PNK"}
 
 
 def _sec_get_json(url: str, timeout: int = 12) -> dict[str, Any]:
@@ -151,6 +154,53 @@ def _extract_latest_two_13f_filings(submissions: dict[str, Any]) -> tuple[dict[s
     return latest, previous
 
 
+def _extract_13f_nt_redirect_cik(cik: str, submissions: dict[str, Any], latest_hr_date: str) -> str | None:
+    """
+    Si el fondo presentó un 13F-NT más reciente que su último 13F-HR y declara un único
+    `otherManager` con CIK (reorganización 1-a-1, ej. Pershing Square -> Pershing Square Inc.),
+    devuelve ese CIK destino para obtener la cartera 13F-HR vigente.
+    """
+    recent = (submissions.get("filings") or {}).get("recent") or {}
+    forms = recent.get("form") or []
+    accs = recent.get("accessionNumber") or []
+    rdates = recent.get("reportDate") or []
+    pdocs = recent.get("primaryDocument") or []
+
+    for form, acc, rdate, pdoc in zip(forms, accs, rdates, pdocs):
+        if "13F-NT" not in str(form or "").upper():
+            continue
+        r_str = str(rdate or "")
+        if latest_hr_date and r_str <= latest_hr_date:
+            break
+        if not acc or not pdoc:
+            continue
+        cik_num = str(int(cik))
+        acc_nodash = str(acc).replace("-", "")
+        pdoc_name = str(pdoc).split("/")[-1]
+        url = f"https://www.sec.gov/Archives/edgar/data/{cik_num}/{acc_nodash}/{pdoc_name}"
+        try:
+            xml_bytes = _sec_get_bytes(url, timeout=10)
+            root = ET.fromstring(xml_bytes)
+            ciks_found: list[str] = []
+            for elem in root.iter():
+                tag = elem.tag.split("}")[-1] if "}" in elem.tag else elem.tag
+                if tag == "otherManager":
+                    mgr_cik = ""
+                    for ch in elem:
+                        c_tag = ch.tag.split("}")[-1] if "}" in ch.tag else ch.tag
+                        if c_tag == "cik" and ch.text:
+                            mgr_cik = ch.text.strip().zfill(10)
+                    if mgr_cik and mgr_cik != cik:
+                        ciks_found.append(mgr_cik)
+            unique_ciks = list(dict.fromkeys(ciks_found))
+            if len(unique_ciks) == 1:
+                return unique_ciks[0]
+        except Exception:
+            return None
+        break
+    return None
+
+
 def _find_13f_infotable_xml_url(cik: str, accession: str, primary_doc: str = "") -> str | None:
     """Ubica el XML de la tabla de posiciones (infotable.xml) dentro del índice del filing SEC."""
     cik_num = str(int(cik))
@@ -257,20 +307,74 @@ def parse_13f_infotable_xml(xml_bytes: bytes, filing_date: str = "") -> list[dic
     return list(consolidated.values())
 
 
-def resolve_cusips_to_tickers(cusips: list[str], db: Session, max_openfigi: int = 80) -> dict[str, dict[str, str | None]]:
-    """Resuelve CUSIP -> Ticker usando caché DB (`CusipTickerMap`) y lotes OpenFIGI."""
+def _yahoo_search_us_ticker(issuer_name: str) -> tuple[str | None, str | None]:
+    """Busca un ticker primario en bolsas de EE. UU. usando el nombre del emisor cuando OpenFIGI falla o devuelve bolsa extranjera."""
+    clean = re.sub(r"\b(INC|CORP|CORPORATION|CO|LTD|LIMITED|PLC|LP|LLC|NV|SA|SPA|AG|HOLDINGS|HLDGS|GROUP|GRP|NEW|CL\s*[A-Z])\b\.?", " ", issuer_name.upper())
+    clean = re.sub(r"\s+", " ", clean).strip()
+    if len(clean) < 2:
+        clean = issuer_name.strip()
+    if not clean:
+        return None, None
+    url = (
+        "https://query1.finance.yahoo.com/v1/finance/search?q="
+        + urllib.parse.quote(clean)
+        + "&quotesCount=8&newsCount=0"
+    )
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return None, None
+
+    issuer_tokens = {w for w in re.findall(r"[A-Z0-9]+", issuer_name.upper()) if len(w) >= 3}
+    quotes = [
+        q for q in (data.get("quotes") or [])
+        if str(q.get("quoteType") or "").upper() in ("EQUITY", "ETF")
+        and str(q.get("exchange") or "").upper() in US_YAHOO_ALL_EXCH
+        and q.get("symbol")
+    ]
+    if not quotes:
+        return None, None
+
+    # Priorizar bolsas primarias (NYSE/NASDAQ/AMEX) y coincidencia por nombre
+    def _rank(q: dict[str, Any]) -> tuple[int, int]:
+        ex = str(q.get("exchange") or "").upper()
+        name_txt = f"{q.get('shortname') or ''} {q.get('longname') or ''}".upper()
+        q_tokens = set(re.findall(r"[A-Z0-9]+", name_txt))
+        overlap = len(issuer_tokens & q_tokens)
+        is_primary = 1 if ex in US_YAHOO_PRIMARY_EXCH else 0
+        return (1 if overlap > 0 else 0, is_primary)
+
+    quotes.sort(key=_rank, reverse=True)
+    best = quotes[0]
+    if _rank(best)[0] == 0 and issuer_tokens:
+        return None, None
+    return str(best["symbol"]).strip().upper(), str(best.get("exchange") or "").strip().upper() or None
+
+
+def resolve_cusips_to_tickers(
+    cusips: list[str],
+    db: Session,
+    max_openfigi: int = 80,
+    issuer_names: dict[str, str] | None = None,
+) -> dict[str, dict[str, str | None]]:
+    """Resuelve CUSIP -> Ticker US usando caché DB (`CusipTickerMap`), OpenFIGI (prioridad US) y fallback Yahoo por emisor."""
     unique = [c.strip().upper() for c in dict.fromkeys(cusips) if c and c.strip()]
     if not unique:
         return {}
 
+    valid_cached_exch = US_FIGI_EXCH | US_YAHOO_ALL_EXCH
     out: dict[str, dict[str, str | None]] = {}
     rows = db.query(CusipTickerMap).filter(CusipTickerMap.cusip.in_(unique)).all()
     for row in rows:
-        out[str(row.cusip)] = {
-            "ticker": row.ticker,
-            "exchange": row.exchange,
-            "issuer_name": row.issuer_name,
-        }
+        ex_up = str(row.exchange or "").strip().upper()
+        if row.ticker and (not ex_up or ex_up in valid_cached_exch):
+            out[str(row.cusip)] = {
+                "ticker": row.ticker,
+                "exchange": row.exchange,
+                "issuer_name": row.issuer_name,
+            }
 
     missing = [c for c in unique if c not in out][:max_openfigi]
     if not missing:
@@ -296,32 +400,56 @@ def resolve_cusips_to_tickers(cusips: list[str], db: Session, max_openfigi: int 
                 exch_val = None
                 name_val = None
                 if isinstance(data_arr, list) and data_arr:
-                    # Priorizar US / acciones comunes / ADRs
                     chosen = next(
                         (
                             d for d in data_arr
-                            if str(d.get("exchCode") or "").upper() in ("US", "UN", "UW", "UQ", "UA")
+                            if str(d.get("exchCode") or "").upper() in US_FIGI_EXCH
                             and str(d.get("securityType") or "").lower() in ("common stock", "adr", "ny reg shrs", "etp", "reit")
                         ),
                         next(
-                            (d for d in data_arr if str(d.get("securityType") or "").lower() in ("common stock", "adr", "ny reg shrs", "etp", "reit")),
-                            data_arr[0],
+                            (d for d in data_arr if str(d.get("exchCode") or "").upper() in US_FIGI_EXCH),
+                            None,
                         ),
                     )
-                    ticker_val = str(chosen.get("ticker") or "").strip().upper() or None
-                    exch_val = str(chosen.get("exchCode") or "").strip() or None
-                    name_val = str(chosen.get("name") or "").strip() or None
+                    if chosen:
+                        ticker_val = str(chosen.get("ticker") or "").strip().upper() or None
+                        exch_val = str(chosen.get("exchCode") or "").strip() or None
+                        name_val = str(chosen.get("name") or "").strip() or None
                 out[cusip_val] = {"ticker": ticker_val, "exchange": exch_val, "issuer_name": name_val}
-                to_save.append({
-                    "cusip": cusip_val,
-                    "ticker": ticker_val,
-                    "exchange": exch_val,
-                    "issuer_name": name_val,
-                })
+                if ticker_val:
+                    to_save.append({
+                        "cusip": cusip_val,
+                        "ticker": ticker_val,
+                        "exchange": exch_val,
+                        "issuer_name": name_val,
+                    })
         except Exception:
             break
         if i + 10 < len(missing):
             time.sleep(0.15)
+
+    # Fallback Yahoo Finance por nombre de emisor para CINS/CUSIP extranjeros que cotizan en EE. UU. (ej. G*, H*)
+    if issuer_names:
+        yahoo_lookups = 0
+        for cusip_val in missing:
+            if yahoo_lookups >= 25:
+                break
+            cur = out.get(cusip_val) or {}
+            if cur.get("ticker"):
+                continue
+            iss = issuer_names.get(cusip_val)
+            if not iss:
+                continue
+            yahoo_lookups += 1
+            y_ticker, y_exch = _yahoo_search_us_ticker(iss)
+            if y_ticker:
+                out[cusip_val] = {"ticker": y_ticker, "exchange": y_exch, "issuer_name": iss}
+                to_save.append({
+                    "cusip": cusip_val,
+                    "ticker": y_ticker,
+                    "exchange": y_exch,
+                    "issuer_name": iss,
+                })
 
     if to_save:
         try:
@@ -454,12 +582,32 @@ def get_guru_portfolio(cik: str, db: Session, force_refresh: bool = False) -> di
 
     cached = db.query(GuruPortfolioCache).filter(GuruPortfolioCache.cik == cik_padded).first()
     if cached is not None and isinstance(cached.payload, dict):
-        if not force_refresh and cached.last_checked and (now - cached.last_checked) < GURU_CHECK_TTL:
+        ttl = GURU_CHECK_TTL
+        if cached.report_date:
+            try:
+                rep_dt = datetime.strptime(cached.report_date[:10], "%Y-%m-%d").date()
+                if (now.date() - rep_dt).days > 105:
+                    ttl = timedelta(hours=1)
+            except ValueError:
+                pass
+        if not force_refresh and cached.last_checked and (now - cached.last_checked) < ttl:
             return cached.payload
 
     try:
         submissions = _sec_get_json(f"https://data.sec.gov/submissions/CIK{cik_padded}.json", timeout=12)
         latest_f, prev_f = _extract_latest_two_13f_filings(submissions)
+        effective_cik = cik_padded
+
+        redirect_cik = _extract_13f_nt_redirect_cik(
+            cik_padded, submissions, latest_f["report_date"] if latest_f else ""
+        )
+        if redirect_cik and redirect_cik != cik_padded:
+            redir_sub = _sec_get_json(f"https://data.sec.gov/submissions/CIK{redirect_cik}.json", timeout=12)
+            r_latest, r_prev = _extract_latest_two_13f_filings(redir_sub)
+            if r_latest and (not latest_f or r_latest["report_date"] > latest_f["report_date"]):
+                latest_f, prev_f = r_latest, r_prev
+                effective_cik = redirect_cik
+
         if not latest_f:
             raise ValueError(f"El CIK {cik_padded} no registra formularios 13F-HR recientes en SEC EDGAR.")
 
@@ -474,7 +622,7 @@ def get_guru_portfolio(cik: str, db: Session, force_refresh: bool = False) -> di
             db.commit()
             return cached.payload
 
-        latest_xml_url = _find_13f_infotable_xml_url(cik_padded, latest_f["accession"], latest_f["primary_doc"])
+        latest_xml_url = _find_13f_infotable_xml_url(effective_cik, latest_f["accession"], latest_f["primary_doc"])
         if not latest_xml_url:
             raise ValueError(f"No se encontró infotable XML para la presentación {latest_f['accession']}.")
 
@@ -482,14 +630,15 @@ def get_guru_portfolio(cik: str, db: Session, force_refresh: bool = False) -> di
 
         prev_rows: list[dict[str, Any]] = []
         if prev_f:
-            prev_xml_url = _find_13f_infotable_xml_url(cik_padded, prev_f["accession"], prev_f["primary_doc"])
+            prev_xml_url = _find_13f_infotable_xml_url(effective_cik, prev_f["accession"], prev_f["primary_doc"])
             if prev_xml_url:
                 prev_rows = parse_13f_infotable_xml(_sec_get_bytes(prev_xml_url), prev_f["filing_date"])
 
         # Resolver tickers priorizando los CUSIPs más grandes
         top_cusips = [r["cusip"] for r in sorted(latest_rows, key=lambda x: x["value_usd"], reverse=True)[:80]]
         top_cusips += [r["cusip"] for r in sorted(prev_rows, key=lambda x: x["value_usd"], reverse=True)[:30]]
-        cusip_map = resolve_cusips_to_tickers(top_cusips, db)
+        issuer_names = {r["cusip"]: r["issuer_name"] for r in (prev_rows + latest_rows) if r.get("issuer_name")}
+        cusip_map = resolve_cusips_to_tickers(top_cusips, db, issuer_names=issuer_names)
 
         computed = compute_qoq_holdings(latest_rows, prev_rows, cusip_map=cusip_map)
         sec_entity_name = str(submissions.get("name") or "").strip()

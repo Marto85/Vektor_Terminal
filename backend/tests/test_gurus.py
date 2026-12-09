@@ -19,9 +19,36 @@ def test_etapa1_gurus_catalog_integrity_and_db_models():
         assert len(g["manager_name"].strip()) > 2
 
     assert len(GURUS_BY_CIK) == len(GURUS_CATALOG)
-    assert GURUS_BY_CIK["0001336528"]["manager_name"] == "Bill Ackman"
+    assert GURUS_BY_CIK["0002026053"]["manager_name"] == "Bill Ackman"
     assert GuruPortfolioCache.__tablename__ in Base.metadata.tables
     assert CusipTickerMap.__tablename__ in Base.metadata.tables
+
+
+def test_13f_nt_redirect_single_vs_multi_manager(monkeypatch):
+    from app.services import gurus_service
+
+    submissions = {
+        "filings": {
+            "recent": {
+                "form": ["13F-NT", "13F-HR"],
+                "accessionNumber": ["0001172661-26-005428", "0001172661-26-002000"],
+                "reportDate": ["2026-09-30", "2026-03-31"],
+                "primaryDocument": ["primary_doc.xml", "primary_doc.xml"],
+            }
+        }
+    }
+    single_xml = b"""<edgarSubmission><formData><coverPage><otherManagersInfo>
+        <otherManager><cik>0002026053</cik><name>PERSHING SQUARE INC.</name></otherManager>
+    </otherManagersInfo></coverPage></formData></edgarSubmission>"""
+    monkeypatch.setattr(gurus_service, "_sec_get_bytes", lambda url, timeout=10: single_xml)
+    assert gurus_service._extract_13f_nt_redirect_cik("0001336528", submissions, "2026-03-31") == "0002026053"
+
+    multi_xml = b"""<edgarSubmission><formData><coverPage><otherManagersInfo>
+        <otherManager><cik>0001001085</cik><name>Brookfield</name></otherManager>
+        <otherManager><cik>0001234567</cik><name>Russell</name></otherManager>
+    </otherManagersInfo></coverPage></formData></edgarSubmission>"""
+    monkeypatch.setattr(gurus_service, "_sec_get_bytes", lambda url, timeout=10: multi_xml)
+    assert gurus_service._extract_13f_nt_redirect_cik("0000949509", submissions, "2026-06-30") is None
 
 
 def test_etapa2_directory_searches_both_fund_and_manager():
