@@ -117,8 +117,13 @@ def test_etapa2_parse_13f_xml_scale_consolidation_and_qoq():
     assert qoq["exits"][0]["action"] == "exit"
 
 
-def test_etapa3_gurus_endpoints_with_auth(client, auth_headers, monkeypatch):
-    r_dir = client.get("/api/v1/gurus?q=Ackman", headers=auth_headers)
+def test_etapa3_gurus_endpoints_with_auth(api_client, monkeypatch):
+    from app.core.security import create_access_token
+
+    token = create_access_token({"sub": "1", "email": "admin@vektorterminal.local", "role": "superadmin"})
+    headers = {"Authorization": f"Bearer {token}"}
+
+    r_dir = api_client.get("/api/v1/gurus?q=Ackman", headers=headers)
     assert r_dir.status_code == 200
     body = r_dir.json()
     assert body["total_matched"] == 1
@@ -141,11 +146,11 @@ def test_etapa3_gurus_endpoints_with_auth(client, auth_headers, monkeypatch):
     }
     monkeypatch.setattr("app.services.gurus_service.get_guru_portfolio", lambda cik, db, force_refresh=False: fake_portfolio)
 
-    r_port = client.get("/api/v1/gurus/0001336528/portfolio", headers=auth_headers)
+    r_port = api_client.get("/api/v1/gurus/0001336528/portfolio", headers=headers)
     assert r_port.status_code == 200
     p_json = r_port.json()
     assert p_json["manager_name"] == "Bill Ackman"
     assert p_json["holdings"][0]["ticker"] == "MSFT"
 
-    r_bad = client.get("/api/v1/gurus/abc/portfolio", headers=auth_headers)
+    r_bad = api_client.get("/api/v1/gurus/abc/portfolio", headers=headers)
     assert r_bad.status_code == 400
