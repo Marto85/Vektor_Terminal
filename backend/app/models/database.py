@@ -232,6 +232,33 @@ class PortfolioTransaction(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
 
 
+class GuruPortfolioCache(Base):
+    """Caché persistente de carteras 13F-HR por CIK de gurú/fondo."""
+
+    __tablename__ = "guru_portfolio_cache"
+
+    cik = Column(String(16), primary_key=True, index=True)
+    fund_name = Column(String(160), nullable=False, default="")
+    latest_accession = Column(String(32), nullable=True)
+    report_date = Column(String(16), nullable=True)
+    prev_report_date = Column(String(16), nullable=True)
+    payload = Column(JSON, nullable=False)
+    last_checked = Column(DateTime, default=datetime.utcnow, nullable=False)
+    last_updated = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class CusipTickerMap(Base):
+    """Mapeo permanente CUSIP -> Ticker/Nombre resuelto vía OpenFIGI y SEC."""
+
+    __tablename__ = "cusip_ticker_map"
+
+    cusip = Column(String(16), primary_key=True, index=True)
+    ticker = Column(String(24), nullable=True, index=True)
+    issuer_name = Column(String(160), nullable=True)
+    exchange = Column(String(32), nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
 def run_lightweight_migrations():
     """Agrega columnas nuevas y ajusta nulabilidad de forma compatible con SQLite y PostgreSQL."""
     Base.metadata.create_all(bind=engine)
