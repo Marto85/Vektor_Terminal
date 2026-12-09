@@ -20,6 +20,12 @@ export default class ErrorBoundary extends Component {
 
   render() {
     if (this.state.hasError) {
+      const msgLow = String(this.state.errorMessage || "").toLowerCase();
+      const isChunkError =
+        msgLow.includes("dynamically imported module") ||
+        msgLow.includes("loading chunk") ||
+        msgLow.includes("chunkloaderror");
+
       if (this.props.compact) {
         return (
           <div className="bg-white border border-amber-200 rounded-xl p-8 text-center space-y-3 shadow-sm my-4">
@@ -27,18 +33,26 @@ export default class ErrorBoundary extends Component {
               <AlertTriangle className="w-5 h-5" />
             </div>
             <h2 className="text-sm font-bold text-gray-900">
-              No se pudo renderizar esta sección
+              {isChunkError ? "Nueva versión disponible" : "No se pudo renderizar esta sección"}
             </h2>
             <p className="text-xs text-gray-500 max-w-md mx-auto">
-              {this.state.errorMessage}
+              {isChunkError
+                ? "Se desplegó una actualización de la terminal. Recargá la vista para continuar."
+                : this.state.errorMessage}
             </p>
             <button
               type="button"
-              onClick={() => this.setState({ hasError: false, errorMessage: "" })}
+              onClick={() => {
+                if (isChunkError) {
+                  window.location.reload();
+                } else {
+                  this.setState({ hasError: false, errorMessage: "" });
+                }
+              }}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Reintentar vista
+              {isChunkError ? "Actualizar vista" : "Reintentar vista"}
             </button>
           </div>
         );

@@ -56,19 +56,46 @@ import FinancialsQuickCards from "./components/FinancialsQuickCards";
 import MetricInfoDrawer from "./components/MetricInfoDrawer";
 import { getGlossaryEntry } from "./data/metricsGlossary";
 
-const ChangePasswordModal = lazy(() => import("./components/auth/ChangePasswordModal"));
-const UserManagementModal = lazy(() => import("./components/auth/UserManagementModal"));
-const WatchlistTab = lazy(() => import("./components/WatchlistTab"));
-const ValuationTab = lazy(() => import("./components/ValuationTab"));
-const ComparatorTab = lazy(() => import("./components/ComparatorTab"));
-const ScreenerTab = lazy(() => import("./components/ScreenerTab"));
-const ValuationModelsTab = lazy(() => import("./components/ValuationModelsTab"));
-const MacroLabTab = lazy(() => import("./components/MacroLabTab"));
-const ArgentinaTab = lazy(() => import("./components/ArgentinaTab"));
-const InvestmentThesisTab = lazy(() => import("./components/InvestmentThesisTab"));
-const OwnershipInsidersTab = lazy(() => import("./components/OwnershipInsidersTab"));
-const PortfoliosCRMTab = lazy(() => import("./components/PortfoliosCRMTab"));
-const GurusTab = lazy(() => import("./components/GurusTab"));
+function isChunkLoadError(err) {
+  const msg = String(err?.message || err || "").toLowerCase();
+  return (
+    msg.includes("dynamically imported module") ||
+    msg.includes("loading chunk") ||
+    msg.includes("chunkloaderror")
+  );
+}
+
+function lazyWithRetry(importer) {
+  return lazy(async () => {
+    try {
+      return await importer();
+    } catch (err) {
+      if (isChunkLoadError(err) && typeof window !== "undefined") {
+        const lastReload = Number(sessionStorage.getItem("vektor_chunk_reload_ts") || 0);
+        if (Date.now() - lastReload > 10000) {
+          sessionStorage.setItem("vektor_chunk_reload_ts", String(Date.now()));
+          window.location.reload();
+          return new Promise(() => {});
+        }
+      }
+      throw err;
+    }
+  });
+}
+
+const ChangePasswordModal = lazyWithRetry(() => import("./components/auth/ChangePasswordModal"));
+const UserManagementModal = lazyWithRetry(() => import("./components/auth/UserManagementModal"));
+const WatchlistTab = lazyWithRetry(() => import("./components/WatchlistTab"));
+const ValuationTab = lazyWithRetry(() => import("./components/ValuationTab"));
+const ComparatorTab = lazyWithRetry(() => import("./components/ComparatorTab"));
+const ScreenerTab = lazyWithRetry(() => import("./components/ScreenerTab"));
+const ValuationModelsTab = lazyWithRetry(() => import("./components/ValuationModelsTab"));
+const MacroLabTab = lazyWithRetry(() => import("./components/MacroLabTab"));
+const ArgentinaTab = lazyWithRetry(() => import("./components/ArgentinaTab"));
+const InvestmentThesisTab = lazyWithRetry(() => import("./components/InvestmentThesisTab"));
+const OwnershipInsidersTab = lazyWithRetry(() => import("./components/OwnershipInsidersTab"));
+const PortfoliosCRMTab = lazyWithRetry(() => import("./components/PortfoliosCRMTab"));
+const GurusTab = lazyWithRetry(() => import("./components/GurusTab"));
 
 const RECENT_STORAGE_KEY = "tf_recent_tickers_v1";
 
