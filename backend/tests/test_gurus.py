@@ -115,3 +115,37 @@ def test_etapa2_parse_13f_xml_scale_consolidation_and_qoq():
     assert len(qoq["exits"]) == 1
     assert qoq["exits"][0]["ticker"] == "META"
     assert qoq["exits"][0]["action"] == "exit"
+
+
+def test_etapa3_gurus_endpoints_with_auth(client, auth_headers, monkeypatch):
+    r_dir = client.get("/api/v1/gurus?q=Ackman", headers=auth_headers)
+    assert r_dir.status_code == 200
+    body = r_dir.json()
+    assert body["total_matched"] == 1
+    assert body["categories"][0]["items"][0]["manager_name"] == "Bill Ackman"
+
+    fake_portfolio = {
+        "cik": "0001336528",
+        "fund_name": "Pershing Square Capital Management, L.P.",
+        "manager_name": "Bill Ackman",
+        "category": "garp",
+        "latest_filing": {"form": "13F-HR", "report_date": "2026-03-31", "filing_date": "2026-05-15", "accession": "0001336528-26-000001"},
+        "previous_filing": {"form": "13F-HR", "report_date": "2025-12-31", "filing_date": "2026-02-14", "accession": "0001336528-25-000004"},
+        "total_value_usd": 1000000000.0,
+        "prev_total_value_usd": 900000000.0,
+        "holdings_count": 1,
+        "top10_concentration_pct": 100.0,
+        "activity_counts": {"new": 1, "add": 0, "trim": 0, "hold": 0, "exit": 0},
+        "holdings": [{"cusip": "594918104", "ticker": "MSFT", "issuer_name": "MICROSOFT CORP", "weight_pct": 100.0, "action": "new"}],
+        "exits": [],
+    }
+    monkeypatch.setattr("app.services.gurus_service.get_guru_portfolio", lambda cik, db, force_refresh=False: fake_portfolio)
+
+    r_port = client.get("/api/v1/gurus/0001336528/portfolio", headers=auth_headers)
+    assert r_port.status_code == 200
+    p_json = r_port.json()
+    assert p_json["manager_name"] == "Bill Ackman"
+    assert p_json["holdings"][0]["ticker"] == "MSFT"
+
+    r_bad = client.get("/api/v1/gurus/abc/portfolio", headers=auth_headers)
+    assert r_bad.status_code == 400

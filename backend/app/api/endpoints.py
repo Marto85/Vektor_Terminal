@@ -1131,3 +1131,29 @@ def get_company_history(
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error obteniendo historial: {str(e)}")
+
+
+@router.get("/gurus")
+def list_gurus_endpoint(q: str = "", include_sec: bool = False):
+    from app.services.gurus_service import list_gurus_directory
+
+    return list_gurus_directory(q=q, include_sec_search=include_sec)
+
+
+@router.get("/gurus/{cik}/portfolio")
+def get_guru_portfolio_endpoint(
+    cik: str,
+    refresh: bool = False,
+    db: Session = Depends(get_db),
+):
+    from app.services.gurus_service import get_guru_portfolio
+
+    clean_cik = "".join(ch for ch in str(cik or "") if ch.isdigit())
+    if not clean_cik:
+        raise HTTPException(status_code=400, detail="CIK inválido.")
+    try:
+        return get_guru_portfolio(clean_cik, db, force_refresh=refresh)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error obteniendo cartera 13F del fondo: {str(e)}")
