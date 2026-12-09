@@ -106,7 +106,7 @@ def test_macro_lab_service_helpers_and_cache(db_session):
 
     db_session.add(
         MacroSeriesCache(
-            cache_key="macro_lab_v4",
+            cache_key="macro_lab_v5",
             payload={"timeline": [{"date": "2026-01", "ust_10y": 4.2}], "etfs": []},
             last_updated=datetime.utcnow(),
         )
