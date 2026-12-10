@@ -334,7 +334,7 @@ def test_rate_limit_blocks_spoofed_xff_by_subject_and_purges_expired_unverified(
 def test_token_version_revokes_previous_jwt(api_client):
     login = api_client.post(
         "/api/v1/auth/login",
-        json={"email": "admin@vektor.local", "password": "AdminTestPassword123!"},
+        json={"email": VEKTOR_ADMIN_EMAIL, "password": VEKTOR_ADMIN_PASSWORD},
     )
     assert login.status_code == 200
     old_token = login.json()["access_token"]
@@ -342,7 +342,7 @@ def test_token_version_revokes_previous_jwt(api_client):
     cp = api_client.post(
         "/api/v1/auth/change-password",
         headers={"Authorization": f"Bearer {old_token}"},
-        json={"current_password": "AdminTestPassword123!", "new_password": "NewAdminPassword123!"},
+        json={"current_password": VEKTOR_ADMIN_PASSWORD, "new_password": "NewAdminPassword123!"},
     )
     assert cp.status_code == 200
     new_token = cp.json()["access_token"]
@@ -351,6 +351,11 @@ def test_token_version_revokes_previous_jwt(api_client):
     old_me = api_client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {old_token}"})
     assert old_me.status_code == 401
 
-    # El nuevo token emitido sigue funcionando
+    # El nuevo token emitido sigue funcionando y restauramos la clave original
     new_me = api_client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {new_token}"})
     assert new_me.status_code == 200
+    api_client.post(
+        "/api/v1/auth/change-password",
+        headers={"Authorization": f"Bearer {new_token}"},
+        json={"current_password": "NewAdminPassword123!", "new_password": VEKTOR_ADMIN_PASSWORD},
+    )
