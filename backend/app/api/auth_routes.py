@@ -147,6 +147,7 @@ class CreateUserRequest(BaseModel):
 
 class UpdateUserRequest(BaseModel):
     full_name: Optional[str] = Field(None, max_length=120)
+    email: Optional[VektorEmail] = None
     role: Optional[str] = Field(None, max_length=20)
     is_active: Optional[bool] = None
     advisor_id: Optional[int] = None
@@ -345,6 +346,7 @@ def admin_update_user(
         target_user_id=user_id,
         actor_user=admin,
         full_name=payload.full_name,
+        email=payload.email,
         role=payload.role,
         is_active=payload.is_active,
         advisor_id=payload.advisor_id,

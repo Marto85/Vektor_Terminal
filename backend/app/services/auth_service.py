@@ -403,6 +403,7 @@ def update_user_by_admin(
     target_user_id: int,
     actor_user: User,
     full_name: Optional[str] = None,
+    email: Optional[str] = None,
     role: Optional[str] = None,
     is_active: Optional[bool] = None,
     advisor_id: Optional[int] = None,
@@ -430,6 +431,26 @@ def update_user_by_admin(
 
     if full_name is not None and full_name.strip():
         target.full_name = full_name.strip()
+
+    if email is not None:
+        clean_email = email.strip().lower()
+        if not clean_email or "@" not in clean_email:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Ingresá un email válido.",
+            )
+        existing_other = (
+            db.query(User)
+            .filter(User.email == clean_email, User.id != target.id)
+            .first()
+        )
+        if existing_other:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Ya existe otro usuario registrado con ese email.",
+            )
+        target.email = clean_email
+        target.email_verified = True
 
     if role is not None:
         normalized_role = role.strip().lower()

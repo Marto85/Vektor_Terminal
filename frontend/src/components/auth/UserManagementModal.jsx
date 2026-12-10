@@ -8,6 +8,7 @@ import {
   Ban,
   KeyRound,
   AlertCircle,
+  Mail,
 } from "lucide-react";
 import apiClient from "../../api/client";
 import { useAuth } from "../../context/authStore";
@@ -28,11 +29,16 @@ const ROLE_LABELS = {
 };
 
 export default function UserManagementModal({ isOpen, onClose }) {
-  const { user: currentUser, isSuperAdmin } = useAuth();
+  const { user: currentUser, isSuperAdmin, refreshProfile } = useAuth();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
+
+  // Edición de email (solo superadmin)
+  const [editingEmailId, setEditingEmailId] = useState(null);
+  const [editingEmailVal, setEditingEmailVal] = useState("");
+  const [savingEmail, setSavingEmail] = useState(false);
 
   // Formulario de alta (solo superadmin)
   const [fullName, setFullName] = useState("");
@@ -159,6 +165,42 @@ useEffect(() => {
       setError(
         err?.response?.data?.detail || "No se pudo resetear la contraseña."
       );
+    }
+  };
+
+  const handleStartEditEmail = (target) => {
+    setError("");
+    setFeedback("");
+    setEditingEmailId(target.id);
+    setEditingEmailVal(target.email || "");
+  };
+
+  const handleSaveEmail = async (target) => {
+    const trimmed = editingEmailVal.trim().toLowerCase();
+    if (!trimmed || !trimmed.includes("@")) {
+      setError("Ingresá un email válido.");
+      return;
+    }
+    setError("");
+    setFeedback("");
+    setSavingEmail(true);
+    try {
+      await apiClient.patch(`/admin/users/${target.id}`, {
+        email: trimmed,
+      });
+      setEditingEmailId(null);
+      setEditingEmailVal("");
+      setFeedback(`Email actualizado a ${trimmed}.`);
+      await fetchUsers();
+      if (target.id === currentUser?.id) {
+        await refreshProfile?.();
+      }
+    } catch (err) {
+      setError(
+        err?.response?.data?.detail || "No se pudo actualizar el email."
+      );
+    } finally {
+      setSavingEmail(false);
     }
   };
 
@@ -330,9 +372,39 @@ useEffect(() => {
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-gray-500">
-                            {u.email}
-                          </div>
+                          {isSuperAdmin && editingEmailId === u.id ? (
+                            <div className="mt-1 flex items-center gap-1.5">
+                              <input
+                                type="email"
+                                value={editingEmailVal}
+                                onChange={(e) => setEditingEmailVal(e.target.value)}
+                                className="px-2 py-1 text-[11px] bg-white text-gray-900 border border-orange-300 rounded focus:outline-none focus:border-[#ff6600] w-52"
+                                placeholder="nuevo@email.com"
+                              />
+                              <button
+                                type="button"
+                                disabled={savingEmail}
+                                onClick={() => handleSaveEmail(u)}
+                                className="px-2 py-1 text-[11px] font-semibold bg-[#ff6600] hover:bg-[#e55a00] text-white rounded cursor-pointer disabled:opacity-60"
+                              >
+                                {savingEmail ? "..." : "Guardar"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingEmailId(null);
+                                  setEditingEmailVal("");
+                                }}
+                                className="px-2 py-1 text-[11px] border border-gray-200 rounded text-gray-600 hover:bg-gray-100 cursor-pointer"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-gray-500">
+                              {u.email}
+                            </div>
+                          )}
                         </td>
                         <td className="py-2.5 px-3">
                           <span
@@ -360,6 +432,15 @@ useEffect(() => {
                         </td>
                         {isSuperAdmin && (
                           <td className="py-2.5 px-3 text-right space-x-2">
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditEmail(u)}
+                              title="Cambiar email"
+                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-gray-200 rounded hover:bg-gray-100 text-gray-700 cursor-pointer"
+                            >
+                              <Mail className="w-3 h-3" />
+                              Email
+                            </button>
                             <button
                               type="button"
                               onClick={() => handleResetPassword(u)}

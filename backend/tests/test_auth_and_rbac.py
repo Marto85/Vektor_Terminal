@@ -103,6 +103,30 @@ def test_login_superadmin_and_rbac_user_lifecycle(api_client):
         cli_forbidden = client.get("/api/v1/admin/users", headers=cli_headers)
         assert cli_forbidden.status_code == 403
 
+        # 6b. Advisor recibe 403 al intentar cambiar email vía PATCH /admin/users/{id}
+        adv_patch_forbidden = client.patch(
+            f"/api/v1/admin/users/{client_id}",
+            headers=adv_headers,
+            json={"email": "blocked.change@vektor.local"},
+        )
+        assert adv_patch_forbidden.status_code == 403
+
+        # 6c. Superadmin puede actualizar email y rechaza duplicados (409)
+        email_ok = client.patch(
+            f"/api/v1/admin/users/{client_id}",
+            headers=admin_headers,
+            json={"email": "client.updated@vektor.local"},
+        )
+        assert email_ok.status_code == 200
+        assert email_ok.json()["user"]["email"] == "client.updated@vektor.local"
+
+        email_dup = client.patch(
+            f"/api/v1/admin/users/{client_id}",
+            headers=admin_headers,
+            json={"email": "advisor.test@vektor.local"},
+        )
+        assert email_dup.status_code == 409
+
         # 7. Superadmin desactiva al cliente y verifica bloqueo de login
         patch_res = client.patch(
             f"/api/v1/admin/users/{client_id}",
@@ -113,7 +137,7 @@ def test_login_superadmin_and_rbac_user_lifecycle(api_client):
         blocked_login = client.post(
             "/api/v1/auth/login",
             json={
-                "email": "client.test@vektor.local",
+                "email": "client.updated@vektor.local",
                 "password": "Password123!",
             },
         )
