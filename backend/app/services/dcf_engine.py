@@ -41,6 +41,7 @@ def _evaluate_dcf_price(params: dict[str, Any], include_details: bool = False) -
     shares = _num(params, "shares_mm", 0.0)
     rev0 = _num(params, "revenue_base_mm", 0.0)
     net_debt = _num(params, "net_debt_mm", 0.0)
+    net_claims = _num(params, "net_claims_mm", 0.0)
     cur_price = _num(params, "current_price", 0.0)
     if shares <= 0 or rev0 <= 0:
         return {
@@ -89,6 +90,7 @@ def _evaluate_dcf_price(params: dict[str, Any], include_details: bool = False) -
     projections: list[dict[str, Any]] = []
 
     capex_gradual = bool(params.get("capex_gradual_norm", False))
+    mid_year = bool(params.get("mid_year", False))
     g_mid = 0.5 * (g1 + g_term)
     for yr in range(1, horizon + 1):
         prev_rv = rv
@@ -121,7 +123,8 @@ def _evaluate_dcf_price(params: dict[str, Any], include_details: bool = False) -
             fcf_y1 = fcf_y
         if yr == 5:
             fcf_y5 = fcf_y
-        pv_y = fcf_y / ((1.0 + wacc) ** yr)
+        disc_exp = (yr - 0.5) if mid_year else yr
+        pv_y = fcf_y / ((1.0 + wacc) ** disc_exp)
         pv_fcf += pv_y
         if include_details:
             projections.append({
@@ -134,20 +137,23 @@ def _evaluate_dcf_price(params: dict[str, Any], include_details: bool = False) -
                 "pv": round(pv_y, 1),
             })
 
+    # Coherencia terminal (F3): en perpetuidad, CapEx de mantenimiento >= D&A para no inflar FCF
+    capex_term_eff = max(capex_t, da_p)
     rv_next = rv * (1.0 + g_term)
     delta_nwc_term = max(rv_next - rv, 0.0) * nwc_pct
-    fcf_next = rv_next * (last_margin * (1.0 - tax_r) + da_p - capex_t) - delta_nwc_term - sbc_ded_mm + extra_adj_mm
+    fcf_next = rv_next * (last_margin * (1.0 - tax_r) + da_p - capex_term_eff) - delta_nwc_term - sbc_ded_mm + extra_adj_mm
     tv_gordon = max(fcf_next / (wacc - g_term), 0.0)
-    fcf_last_norm = rv * (last_margin * (1.0 - tax_r) + da_p - capex_t) - sbc_ded_mm + extra_adj_mm
+    fcf_last_norm = rv * (last_margin * (1.0 - tax_r) + da_p - capex_term_eff) - sbc_ded_mm + extra_adj_mm
     tv_mult = max(fcf_last_norm * exit_mult, 0.0)
 
-    price_gordon = max(round((pv_fcf + tv_gordon / ((1.0 + wacc) ** horizon) - net_debt) / shares, 2), 0.0)
-    price_mult = max(round((pv_fcf + tv_mult / ((1.0 + wacc) ** horizon) - net_debt) / shares, 2), 0.0)
+    total_bridge = net_debt + net_claims
+    price_gordon = max(round((pv_fcf + tv_gordon / ((1.0 + wacc) ** horizon) - total_bridge) / shares, 2), 0.0)
+    price_mult = max(round((pv_fcf + tv_mult / ((1.0 + wacc) ** horizon) - total_bridge) / shares, 2), 0.0)
 
     tv_blend = 0.5 * (tv_gordon + tv_mult)
     pv_tv = tv_blend / ((1.0 + wacc) ** horizon)
 
-    eq_val = pv_fcf + pv_tv - net_debt
+    eq_val = pv_fcf + pv_tv - total_bridge
     intrinsic = max(round(eq_val / shares, 2), 0.0)
     upside = round(((intrinsic / cur_price) - 1.0) * 100.0, 2) if cur_price > 0 else None
     nm_reasons: list[str] = []

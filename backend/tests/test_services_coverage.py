@@ -223,3 +223,40 @@ def test_dcf_preserves_explicit_zeros():
     assert res["fcf_year1_mm"] == 0.0
     assert res["fcf_year5_mm"] == 0.0
     assert res["steady_fcf_terminal_mm"] == 0.0
+
+
+def test_dcf_terminal_coherence_and_net_claims_bridge():
+    from app.services.dcf_engine import _evaluate_dcf_price
+
+    base = _evaluate_dcf_price(
+        {
+            "shares_mm": 100.0,
+            "revenue_base_mm": 1000.0,
+            "net_debt_mm": 100.0,
+            "net_claims_mm": 0.0,
+            "current_price": 10.0,
+            "rev_growth_pct": 5.0,
+            "ebit_margin_pct": 20.0,
+            "da_sales_pct": 5.0,
+            "capex_stage1_pct": 5.0,
+            "capex_terminal_pct": 1.0,  # Menor que D&A -> en terminal se fuerza >= D&A (5%)
+        },
+        include_details=True,
+    )
+    with_claims = _evaluate_dcf_price(
+        {
+            "shares_mm": 100.0,
+            "revenue_base_mm": 1000.0,
+            "net_debt_mm": 100.0,
+            "net_claims_mm": 200.0,  # $2/acción menos en puente EV->Equity
+            "current_price": 10.0,
+            "rev_growth_pct": 5.0,
+            "ebit_margin_pct": 20.0,
+            "da_sales_pct": 5.0,
+            "capex_stage1_pct": 5.0,
+            "capex_terminal_pct": 5.0,
+        },
+        include_details=True,
+    )
+    assert base["steady_fcf_terminal_mm"] == with_claims["steady_fcf_terminal_mm"]
+    assert round(base["intrinsic_price"] - with_claims["intrinsic_price"], 2) == 2.0

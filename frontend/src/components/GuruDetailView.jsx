@@ -161,11 +161,15 @@ export default function GuruDetailView({ cik, onBack, onSelectTicker }) {
             {latest.report_date && (
               <>
                 {" · "}
-                Último 13F:{" "}
+                Período 13F:{" "}
                 <strong className="text-gray-800">{latest.report_date}</strong>
-                {prev.report_date ? ` (vs. ${prev.report_date})` : ""}
+                {latest.filing_date ? ` (presentado ${latest.filing_date})` : ""}
+                {prev.report_date ? ` · vs. ${prev.report_date}` : ""}
               </>
             )}
+          </p>
+          <p className="text-[11px] text-gray-400">
+            Cobertura SEC 13F-HR: solo posiciones largas en acciones y ADRs listados en EE. UU. (rezago regulatorio de hasta 45 días).
           </p>
           {data.stale && (
             <p className="text-[11px] text-amber-700 font-medium">
@@ -193,6 +197,19 @@ export default function GuruDetailView({ cik, onBack, onSelectTicker }) {
           </p>
           <p className="text-xl font-extrabold text-gray-900 mt-1 tabular-nums">
             {formatUsdCompact(data.total_value_usd)}
+            {data.prev_total_value_usd > 0 && data.total_value_usd != null && (() => {
+              const qoqPct = ((data.total_value_usd / data.prev_total_value_usd) - 1) * 100;
+              return (
+                <span
+                  className={`ml-2 text-xs font-bold ${
+                    qoqPct >= 0 ? "text-emerald-700" : "text-red-600"
+                  }`}
+                >
+                  {qoqPct >= 0 ? "+" : ""}
+                  {qoqPct.toFixed(1)}% QoQ
+                </span>
+              );
+            })()}
           </p>
           <p className="text-[11px] text-gray-500 mt-0.5 tabular-nums">
             Trimestre previo: {formatUsdCompact(data.prev_total_value_usd)}
@@ -283,6 +300,7 @@ export default function GuruDetailView({ cik, onBack, onSelectTicker }) {
                 <th className="py-2.5 px-3">Emisor</th>
                 <th className="py-2.5 px-3 text-right">Peso</th>
                 <th className="py-2.5 px-3 text-right">Valor</th>
+                <th className="py-2.5 px-3 text-right">Precio Impl. 13F</th>
                 <th className="py-2.5 px-3 text-right">Acciones</th>
                 <th className="py-2.5 px-3 text-right">Cambio QoQ</th>
                 <th className="py-2.5 px-3">Movimiento</th>
@@ -291,7 +309,7 @@ export default function GuruDetailView({ cik, onBack, onSelectTicker }) {
             <tbody className="divide-y divide-gray-100">
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-gray-500">
+                  <td colSpan={8} className="py-10 text-center text-gray-500">
                     No hay posiciones que coincidan con el filtro seleccionado.
                   </td>
                 </tr>
@@ -338,6 +356,11 @@ export default function GuruDetailView({ cik, onBack, onSelectTicker }) {
                         {r.action === "exit"
                           ? formatUsdCompact(Math.abs(r.value_delta_usd || 0))
                           : formatUsdCompact(r.value_usd)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums text-gray-600">
+                        {r.action !== "exit" && r.shares > 0 && r.value_usd > 0
+                          ? `US$ ${(r.value_usd / r.shares).toFixed(2)}`
+                          : "-"}
                       </td>
                       <td className="py-2.5 px-3 text-right tabular-nums text-gray-700">
                         {r.action === "exit"
