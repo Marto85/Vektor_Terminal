@@ -44,6 +44,7 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     must_change_password: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     advisor_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
@@ -345,6 +346,8 @@ def run_schema_migrations() -> None:
             conn.execute(text("ALTER TABLE users ADD COLUMN oauth_sub VARCHAR(255)"))
         if "email_verified" not in existing_cols:
             conn.execute(text("ALTER TABLE users ADD COLUMN email_verified BOOLEAN DEFAULT TRUE NOT NULL"))
+        if "token_version" not in existing_cols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 1 NOT NULL"))
 
         # Poblar username en filas previas que no lo tengan
         rows = conn.execute(text("SELECT id, email, username FROM users")).fetchall()
@@ -369,6 +372,32 @@ def run_schema_migrations() -> None:
                 )
 
         conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_username ON users (username)"))
+
+        # Sincronización idempotente de columnas faltantes en el resto de las tablas
+        existing_tables = set(inspector.get_table_names())
+        for table_name, table_obj in Base.metadata.tables.items():
+            if table_name == "users" or table_name not in existing_tables:
+                continue
+            tbl_cols = {c["name"] for c in inspector.get_columns(table_name)}
+            for col in table_obj.columns:
+                if col.name in tbl_cols:
+                    continue
+                if not col.nullable and col.default is None:
+                    continue
+                col_type = col.type.compile(dialect=engine.dialect)
+                default_sql = ""
+                if col.default is not None and isinstance(col.default.arg, (bool, int, float, str)):
+                    arg = col.default.arg
+                    if isinstance(arg, bool):
+                        default_sql = f" DEFAULT {'TRUE' if arg else 'FALSE'}"
+                    elif isinstance(arg, (int, float)):
+                        default_sql = f" DEFAULT {arg}"
+                    else:
+                        default_sql = f" DEFAULT '{arg}'"
+                null_sql = "" if col.nullable else " NOT NULL"
+                conn.execute(
+                    text(f'ALTER TABLE "{table_name}" ADD COLUMN "{col.name}" {col_type}{default_sql}{null_sql}')
+                )
 
 
 run_lightweight_migrations()

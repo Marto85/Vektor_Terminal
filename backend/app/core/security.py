@@ -52,6 +52,7 @@ def create_access_token(
     email: str,
     role: str,
     expires_minutes: Optional[int] = None,
+    token_version: int = 1,
 ) -> str:
     expire_delta = timedelta(
         minutes=expires_minutes
@@ -63,6 +64,7 @@ def create_access_token(
         "sub": str(user_id),
         "email": email,
         "role": role,
+        "tv": int(token_version),
         "iat": int(now.timestamp()),
         "exp": int((now + expire_delta).timestamp()),
     }
@@ -117,6 +119,14 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Usuario inexistente o desactivado.",
+        )
+
+    token_tv = payload.get("tv")
+    user_tv = int(getattr(user, "token_version", 1) or 1)
+    if token_tv is not None and int(token_tv) != user_tv:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="La sesión fue revocada. Volvé a iniciar sesión.",
         )
     return user
 

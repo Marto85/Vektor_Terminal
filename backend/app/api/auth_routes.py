@@ -182,6 +182,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         user_id=int(user.id),
         email=str(user.email),
         role=str(user.role),
+        token_version=int(getattr(user, "token_version", 1) or 1),
     )
     return {
         "access_token": token,
@@ -212,6 +213,7 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
         user_id=int(user.id),
         email=str(user.email),
         role=str(user.role),
+        token_version=int(getattr(user, "token_version", 1) or 1),
     )
     return {
         "access_token": token,
@@ -228,6 +230,7 @@ def verify_email(payload: VerifyEmailRequest, request: Request, db: Session = De
         user_id=int(user.id),
         email=str(user.email),
         role=str(user.role),
+        token_version=int(getattr(user, "token_version", 1) or 1),
     )
     return {
         "access_token": token,
@@ -249,6 +252,7 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
         user_id=int(user.id),
         email=str(user.email),
         role=str(user.role),
+        token_version=int(getattr(user, "token_version", 1) or 1),
     )
     return {
         "access_token": token,
@@ -295,7 +299,13 @@ def change_password(
         current_password=payload.current_password,
         new_password=payload.new_password,
     )
-    return {"status": "ok", "user": serialize_user(updated)}
+    new_token = create_access_token(
+        user_id=int(updated.id),
+        email=str(updated.email),
+        role=str(updated.role),
+        token_version=int(getattr(updated, "token_version", 1) or 1),
+    )
+    return {"status": "ok", "access_token": new_token, "user": serialize_user(updated)}
 
 
 @auth_router.get("/admin/users")

@@ -9,8 +9,11 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
-            if (id.includes('lightweight-charts') || id.includes('recharts') || id.includes('d3-')) {
-              return 'vendor-charts'
+            if (id.includes('lightweight-charts')) {
+              return 'vendor-lwcharts'
+            }
+            if (id.includes('recharts') || id.includes('d3-')) {
+              return 'vendor-recharts'
             }
             if (id.includes('lucide-react') || id.includes('axios')) {
               return 'vendor-ui'

@@ -1,5 +1,6 @@
 import logging
 import math
+import uuid
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -50,8 +51,16 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Reporting-Currency"],
+    expose_headers=["X-Reporting-Currency", "X-Request-ID"],
 )
+
+
+@app.middleware("http")
+async def add_request_id_header(request: Request, call_next):
+    req_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = req_id
+    return response
 
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(portfolio_router, prefix="/api/v1")

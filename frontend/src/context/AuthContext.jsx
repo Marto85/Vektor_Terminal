@@ -261,6 +261,9 @@ export function AuthProvider({ children }) {
       current_password: currentPassword,
       new_password: newPassword,
     });
+    if (res.data?.access_token) {
+      setStoredToken(res.data.access_token);
+    }
     if (res.data?.user) {
       saveCachedUser(res.data.user);
       setUser(res.data.user);

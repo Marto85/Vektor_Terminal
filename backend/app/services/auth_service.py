@@ -459,11 +459,15 @@ def update_user_by_admin(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Rol inválido. Valores permitidos: {', '.join(VALID_ROLES)}.",
             )
+        if normalized_role != target.role:
+            target.token_version = int(getattr(target, "token_version", 1) or 1) + 1
         target.role = normalized_role
         if normalized_role != "client":
             target.advisor_id = None
 
     if is_active is not None:
+        if not bool(is_active):
+            target.token_version = int(getattr(target, "token_version", 1) or 1) + 1
         target.is_active = bool(is_active)
 
     if clear_advisor:
@@ -485,6 +489,7 @@ def update_user_by_admin(
             )
         target.hashed_password = hash_password(reset_password)
         target.must_change_password = True
+        target.token_version = int(getattr(target, "token_version", 1) or 1) + 1
 
     db.commit()
     db.refresh(target)
@@ -510,6 +515,7 @@ def change_own_password(
         )
     user.hashed_password = hash_password(new_password)
     user.must_change_password = False
+    user.token_version = int(getattr(user, "token_version", 1) or 1) + 1
     db.commit()
     db.refresh(user)
     return user
@@ -596,6 +602,7 @@ def confirm_password_reset(db: Session, token: str, new_password: str) -> User:
 
     user.hashed_password = hash_password(new_password)
     user.must_change_password = False
+    user.token_version = int(getattr(user, "token_version", 1) or 1) + 1
     row.used = True
     db.commit()
     db.refresh(user)
@@ -784,4 +791,5 @@ def handle_oauth_callback(db: Session, provider: str, code: str, state: str) -> 
         user_id=int(user.id),
         email=str(user.email),
         role=str(user.role),
+        token_version=int(getattr(user, "token_version", 1) or 1),
     )
