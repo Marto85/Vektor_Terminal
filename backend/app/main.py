@@ -1,14 +1,18 @@
+import logging
 import math
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from app.api.endpoints import router
 from app.api.auth_routes import auth_router
 from app.api.portfolio_routes import portfolio_router
 from app.core.config import ALLOWED_ORIGINS, VEKTOR_ENV
 from app.models.database import engine, Base, run_schema_migrations
 from app.services.auth_service import ensure_default_superadmin
+
+logger = logging.getLogger("vektor.api")
 
 Base.metadata.create_all(bind=engine)
 run_schema_migrations()
@@ -61,4 +65,10 @@ def read_root():
 
 @app.get("/health")
 def health_check():
-    return {"status": "ok"}
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        return {"status": "ok", "database": "ok"}
+    except Exception:
+        logger.exception("Healthcheck DB failure")
+        return JSONResponse(status_code=503, content={"status": "error", "database": "unreachable"})

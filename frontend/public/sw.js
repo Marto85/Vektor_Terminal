@@ -40,11 +40,16 @@ self.addEventListener("fetch", (event) => {
   // Nunca cachear endpoints de la API (datos financieros, precios ni carteras)
   if (url.pathname.startsWith("/api/")) return;
 
-  // Estrategia Network-First para evitar servir bundles o HTML obsoletos tras un deploy
+  // Estrategia Network-First para el shell; nunca cachear /assets/ (tienen hash inmutable en Vercel)
   event.respondWith(
     fetch(event.request)
       .then((networkResponse) => {
-        if (networkResponse && networkResponse.ok && networkResponse.type === "basic") {
+        if (
+          networkResponse &&
+          networkResponse.ok &&
+          networkResponse.type === "basic" &&
+          !url.pathname.startsWith("/assets/")
+        ) {
           const copy = networkResponse.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
         }

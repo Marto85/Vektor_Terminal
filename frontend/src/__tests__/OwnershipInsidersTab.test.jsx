@@ -4,6 +4,8 @@ import { act } from "react";
 import axios from "axios";
 import OwnershipInsidersTab from "../components/OwnershipInsidersTab";
 
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
 vi.mock("axios");
 
 describe("OwnershipInsidersTab", () => {

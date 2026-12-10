@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 from html.parser import HTMLParser
 from typing import Any
 import re
-import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as ET
 import requests
 from sqlalchemy.orm import Session
 

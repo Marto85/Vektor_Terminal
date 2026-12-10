@@ -31,12 +31,17 @@ def _group_for_flag(flag: dict[str, Any]) -> str:
     return "other"
 
 
+def _num(params: dict[str, Any], key: str, default: float) -> float:
+    val = params.get(key)
+    return float(default) if val is None else float(val)
+
+
 def _evaluate_dcf_price(params: dict[str, Any], include_details: bool = False) -> dict[str, Any]:
     """Evalúa DCF explícito (5 o 10 años, blend Gordon + Múltiplo de Salida) con parámetros explícitos."""
-    shares = float(params.get("shares_mm") or 0.0)
-    rev0 = float(params.get("revenue_base_mm") or 0.0)
-    net_debt = float(params.get("net_debt_mm") or 0.0)
-    cur_price = float(params.get("current_price") or 0.0)
+    shares = _num(params, "shares_mm", 0.0)
+    rev0 = _num(params, "revenue_base_mm", 0.0)
+    net_debt = _num(params, "net_debt_mm", 0.0)
+    cur_price = _num(params, "current_price", 0.0)
     if shares <= 0 or rev0 <= 0:
         return {
             "solvable": False,
@@ -53,23 +58,24 @@ def _evaluate_dcf_price(params: dict[str, Any], include_details: bool = False) -
             "projections": [],
         }
 
-    g1 = float(params.get("rev_growth_pct") or 6.0) / 100.0
-    g_term = min(max(float(params.get("terminal_growth_pct") or 3.0) / 100.0, 0.01), 0.045)
-    wacc = max(float(params.get("wacc_pct") or 9.0) / 100.0, g_term + 0.015)
-    ebit_m0 = float(params.get("ebit_margin_pct") or 15.0) / 100.0
-    target_m = float(params.get("target_ebit_margin_pct") if params.get("target_ebit_margin_pct") is not None else ebit_m0 * 100.0) / 100.0
-    tax_r = min(max(float(params.get("tax_rate_pct") or 21.0) / 100.0, 0.05), 0.55)
-    da_p = max(float(params.get("da_sales_pct") or 4.0) / 100.0, 0.0)
-    capex1 = max(float(params.get("capex_stage1_pct") or 10.0) / 100.0, 0.0)
-    capex_t = max(float(params.get("capex_terminal_pct") if params.get("capex_terminal_pct") is not None else capex1 * 100.0) / 100.0, 0.0)
-    nwc_pct = max(float(params.get("nwc_pct_of_delta_rev") or 0.05), 0.0)
-    nwc_extra_mm = float(params.get("nwc_extra_mm") or 0.0)
-    sbc_ded_mm = float(params.get("sbc_deduction_mm") or 0.0)
-    non_rec_adj_mm = float(params.get("non_recurring_adj_mm") or 0.0)
-    extra_adj_mm = float(params.get("extra_adj_mm") or 0.0)
-    exit_mult = min(max(float(params.get("exit_multiple") or 18.0), 6.0), 40.0)
+    g1 = _num(params, "rev_growth_pct", 6.0) / 100.0
+    g_term = min(max(_num(params, "terminal_growth_pct", 3.0) / 100.0, 0.01), 0.045)
+    wacc = max(_num(params, "wacc_pct", 9.0) / 100.0, g_term + 0.015)
+    ebit_m0 = _num(params, "ebit_margin_pct", 15.0) / 100.0
+    target_m = _num(params, "target_ebit_margin_pct", ebit_m0 * 100.0) / 100.0
+    tax_r = min(max(_num(params, "tax_rate_pct", 21.0) / 100.0, 0.05), 0.55)
+    da_p = max(_num(params, "da_sales_pct", 4.0) / 100.0, 0.0)
+    capex1 = max(_num(params, "capex_stage1_pct", 10.0) / 100.0, 0.0)
+    capex_t = max(_num(params, "capex_terminal_pct", capex1 * 100.0) / 100.0, 0.0)
+    nwc_pct = max(_num(params, "nwc_pct_of_delta_rev", 0.05), 0.0)
+    nwc_extra_mm = _num(params, "nwc_extra_mm", 0.0)
+    sbc_ded_mm = _num(params, "sbc_deduction_mm", 0.0)
+    non_rec_adj_mm = _num(params, "non_recurring_adj_mm", 0.0)
+    extra_adj_mm = _num(params, "extra_adj_mm", 0.0)
+    exit_mult = min(max(_num(params, "exit_multiple", 18.0), 6.0), 40.0)
 
-    horizon = int(params.get("horizon_years") or (10 if g1 >= 0.07 else 5))
+    horizon_raw = params.get("horizon_years")
+    horizon = int(horizon_raw) if horizon_raw is not None else (10 if g1 >= 0.07 else 5)
     if horizon not in (5, 10):
         horizon = 10 if g1 >= 0.07 else 5
 

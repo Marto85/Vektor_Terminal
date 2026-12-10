@@ -683,6 +683,11 @@ def build_company_workbook_bytes(
                     c.alignment = Alignment(horizontal="right")
         own_row += 1
 
+    ws_own.cell(
+        row=own_row + 2,
+        column=1,
+        value=f"Nota legal: Uso exclusivamente informativo (no constituye recomendacion de inversion). Modelo Vektor DCF v2 | Fuentes: SEC EDGAR & Yahoo Finance | Generado: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}",
+    )
     _auto_fit_columns(ws_own)
 
     output = io.BytesIO()
@@ -711,11 +716,11 @@ class _VektorReportPDF(FPDF):
 
     def footer(self):
         self.set_y(-11)
-        self.set_font("Helvetica", "I", 7.5)
+        self.set_font("Helvetica", "I", 7)
         self.set_text_color(100, 116, 139)
         now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-        self.cell(130, 6, _safe_text(f"Fuente: SEC EDGAR & Yahoo Finance | Generado: {now_str}"), align="L")
-        self.cell(60, 6, _safe_text(f"Pagina {self.page_no()}"), align="R")
+        self.cell(150, 6, _safe_text(f"Uso informativo, no es recomendacion | Vektor DCF v2 | SEC EDGAR & Yahoo | {now_str}"), align="L")
+        self.cell(40, 6, _safe_text(f"Pag. {self.page_no()}"), align="R")
 
 
 def build_company_pdf_bytes(

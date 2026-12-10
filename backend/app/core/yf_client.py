@@ -6,7 +6,7 @@ import re
 from typing import Any
 import urllib.parse
 import urllib.request
-import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as ET
 import pandas as pd
 import yfinance as yf
 from deep_translator import GoogleTranslator, MyMemoryTranslator

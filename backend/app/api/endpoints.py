@@ -1,6 +1,9 @@
 from fastapi import APIRouter, HTTPException, Depends, Query
 from fastapi.responses import JSONResponse, Response
+import logging
 import math
+import threading
+import time
 from pydantic import BaseModel, Field, field_validator
 from typing import Any
 from datetime import datetime, timedelta, timezone
@@ -13,6 +16,11 @@ from sqlalchemy.orm import Session
 import requests
 
 from app.core.security import get_current_user, require_roles
+
+logger = logging.getLogger("vektor.api")
+_SCREENER_SYNC_LOCK = threading.Lock()
+_SCREENER_SYNC_COOLDOWN_SEC = 30.0
+_LAST_SCREENER_SYNC_TS = 0.0
 from app.models.database import CompanyData, CompanyProfile, PriceHistoryCache, SessionLocal, User, is_sqlite
 from app.core.yf_client import (
     _lookup_fx_multiplier,
@@ -119,7 +127,8 @@ def get_market_overview(db: Session = Depends(get_db)):
     try:
         return build_market_overview(db)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error cargando panorama de mercado: {str(e)}")
+        logger.exception("Error cargando panorama de mercado")
+        raise HTTPException(status_code=500, detail="Error cargando panorama de mercado.")
 
 
 @router.get("/macro-lab")
@@ -127,7 +136,8 @@ def get_macro_lab(db: Session = Depends(get_db)):
     try:
         return build_macro_lab_payload(db)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error cargando Macro Lab: {str(e)}")
+        logger.exception("Error cargando Macro Lab")
+        raise HTTPException(status_code=500, detail="Error cargando Macro Lab.")
 
 
 class ArgentinaSocialPointPayload(BaseModel):
@@ -148,7 +158,8 @@ def get_argentina_overview(db: Session = Depends(get_db)):
     try:
         return build_argentina_overview(db=db)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error cargando panel Argentina: {str(e)}")
+        logger.exception("Error cargando panel Argentina")
+        raise HTTPException(status_code=500, detail="Error cargando panel Argentina.")
 
 
 @router.get("/argentina/series/{series_id}")
@@ -160,7 +171,8 @@ def get_argentina_series_endpoint(series_id: str, range: str = "1y", db: Session
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error cargando serie histórica Argentina: {str(e)}")
+        logger.exception("Error cargando serie histórica Argentina")
+        raise HTTPException(status_code=500, detail="Error cargando serie histórica Argentina.")
 
 
 @router.get("/argentina/social-overrides")
@@ -225,7 +237,8 @@ def get_argentina_real_fx_compare(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error calculando dólar real histórico: {str(e)}")
+        logger.exception("Error calculando dólar real histórico")
+        raise HTTPException(status_code=500, detail="Error calculando dólar real histórico.")
 
 
 @router.get("/watchlists")
@@ -240,7 +253,8 @@ def list_watchlists(
             claim_legacy=(current_user.role == "superadmin"),
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error cargando listas de seguimiento: {str(e)}")
+        logger.exception("Error cargando listas de seguimiento")
+        raise HTTPException(status_code=500, detail="Error cargando listas de seguimiento.")
 
 
 @router.post("/watchlists")
@@ -254,7 +268,8 @@ def post_watchlist(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error creando lista de seguimiento: {str(e)}")
+        logger.exception("Error creando lista de seguimiento")
+        raise HTTPException(status_code=500, detail="Error creando lista de seguimiento.")
 
 
 @router.put("/watchlists/{watchlist_id}")
@@ -274,7 +289,8 @@ def put_watchlist(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error renombrando lista: {str(e)}")
+        logger.exception("Error renombrando lista")
+        raise HTTPException(status_code=500, detail="Error renombrando lista.")
 
 
 @router.delete("/watchlists/{watchlist_id}")
@@ -292,7 +308,8 @@ def remove_watchlist(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error eliminando lista: {str(e)}")
+        logger.exception("Error eliminando lista")
+        raise HTTPException(status_code=500, detail="Error eliminando lista.")
 
 
 @router.put("/watchlists/{watchlist_id}/reorder")
@@ -312,7 +329,8 @@ def put_watchlist_reorder(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error reordenando lista: {str(e)}")
+        logger.exception("Error reordenando lista")
+        raise HTTPException(status_code=500, detail="Error reordenando lista.")
 
 
 @router.post("/watchlists/{watchlist_id}/items")
@@ -336,7 +354,8 @@ def post_watchlist_item(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error guardando empresa en lista: {str(e)}")
+        logger.exception("Error guardando empresa en lista")
+        raise HTTPException(status_code=500, detail="Error guardando empresa en lista.")
 
 
 @router.delete("/watchlists/{watchlist_id}/items/{ticker}")
@@ -356,7 +375,8 @@ def delete_watchlist_item(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error quitando empresa de lista: {str(e)}")
+        logger.exception("Error quitando empresa de lista")
+        raise HTTPException(status_code=500, detail="Error quitando empresa de lista.")
 
 
 @router.post("/notifications/read-all")
@@ -367,7 +387,8 @@ def post_notifications_read_all(
     try:
         return mark_notifications_read(db, user_id=int(current_user.id))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error marcando notificaciones como leídas: {str(e)}")
+        logger.exception("Error marcando notificaciones como leídas")
+        raise HTTPException(status_code=500, detail="Error marcando notificaciones como leídas.")
 
 
 @router.post("/notifications/{notification_id}/read")
@@ -383,7 +404,8 @@ def post_notification_read(
             notification_id=notification_id,
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error marcando notificación como leída: {str(e)}")
+        logger.exception("Error marcando notificación como leída")
+        raise HTTPException(status_code=500, detail="Error marcando notificación como leída.")
 
 
 @router.delete("/notifications")
@@ -394,7 +416,8 @@ def delete_all_notifications(
     try:
         return clear_all_notifications(db, user_id=int(current_user.id))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error limpiando historial de notificaciones: {str(e)}")
+        logger.exception("Error limpiando historial de notificaciones")
+        raise HTTPException(status_code=500, detail="Error limpiando historial de notificaciones.")
 
 
 @router.get("/company/{ticker}/profile")
@@ -402,7 +425,8 @@ def get_profile(ticker: str, db: Session = Depends(get_db)):
     try:
         return get_company_profile(ticker, db)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception("Error interno del servidor")
+        raise HTTPException(status_code=500, detail="Error interno del servidor.")
 
 
 def _convert_financial_rows_to_usd(financial_data: list[dict], reporting_currency: str) -> None:
@@ -442,7 +466,8 @@ def get_annual_financials(ticker: str, db: Session = Depends(get_db)):
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception("Error interno del servidor")
+        raise HTTPException(status_code=500, detail="Error interno del servidor.")
 
 
 @router.get("/company/{ticker}/health")
@@ -454,7 +479,8 @@ def get_company_health(ticker: str, db: Session = Depends(get_db)):
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error evaluando salud financiera: {str(e)}")
+        logger.exception("Error evaluando salud financiera")
+        raise HTTPException(status_code=500, detail="Error evaluando salud financiera.")
 
 
 @router.get("/company/{ticker}/financials/quarterly")
@@ -475,7 +501,8 @@ def get_quarterly_financials(ticker: str, db: Session = Depends(get_db)):
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception("Error interno del servidor")
+        raise HTTPException(status_code=500, detail="Error interno del servidor.")
 
 
 class ValuationSimulateRequest(BaseModel):
@@ -490,7 +517,8 @@ def get_company_valuation(ticker: str, db: Session = Depends(get_db)):
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error calculando valoración: {str(e)}")
+        logger.exception("Error calculando valoración")
+        raise HTTPException(status_code=500, detail="Error calculando valoración.")
 
 
 @router.post("/company/{ticker}/valuation/simulate")
@@ -509,7 +537,8 @@ def post_company_valuation_simulate(
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error simulando valoración: {str(e)}")
+        logger.exception("Error simulando valoración")
+        raise HTTPException(status_code=500, detail="Error simulando valoración.")
 
 
 @router.get("/company/{ticker}/ownership")
@@ -519,7 +548,8 @@ def get_company_ownership(ticker: str, db: Session = Depends(get_db)):
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error obteniendo propiedad institucional e insiders: {str(e)}")
+        logger.exception("Error obteniendo propiedad institucional e insiders")
+        raise HTTPException(status_code=500, detail="Error obteniendo propiedad institucional e insiders.")
 
 
 def _collect_company_export_payload(ticker: str, period: str, db: Session) -> dict[str, Any]:
@@ -600,7 +630,8 @@ def export_company_xlsx(
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error exportando libro Excel: {str(e)}")
+        logger.exception("Error exportando libro Excel")
+        raise HTTPException(status_code=500, detail="Error exportando libro Excel.")
 
 
 @router.get("/company/{ticker}/export/pdf")
@@ -625,7 +656,8 @@ def export_company_pdf(ticker: str, db: Session = Depends(get_db)):
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error exportando informe PDF: {str(e)}")
+        logger.exception("Error exportando informe PDF")
+        raise HTTPException(status_code=500, detail="Error exportando informe PDF.")
 
 
 @router.get("/company/{ticker}/thesis-onepager")
@@ -635,7 +667,8 @@ def get_company_thesis_onepager(ticker: str, db: Session = Depends(get_db)):
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error generando ficha ejecutiva de tesis: {str(e)}")
+        logger.exception("Error generando ficha ejecutiva de tesis")
+        raise HTTPException(status_code=500, detail="Error generando ficha ejecutiva de tesis.")
 
 
 @router.put("/company/{ticker}/segments")
@@ -654,7 +687,8 @@ def put_company_segments(
             key_clients_notes=body.key_clients_notes,
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error guardando segmentos personalizados: {str(e)}")
+        logger.exception("Error guardando segmentos personalizados")
+        raise HTTPException(status_code=500, detail="Error guardando segmentos personalizados.")
 
 
 @router.delete("/company/{ticker}/segments")
@@ -666,7 +700,8 @@ def delete_company_custom_segments(
     try:
         return reset_custom_segments(db, ticker)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error restaurando segmentos desde SEC: {str(e)}")
+        logger.exception("Error restaurando segmentos desde SEC")
+        raise HTTPException(status_code=500, detail="Error restaurando segmentos desde SEC.")
 
 
 @router.get("/company/{ticker}/peers")
@@ -676,7 +711,8 @@ def get_company_peers(ticker: str, db: Session = Depends(get_db)):
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error obteniendo comparables: {str(e)}")
+        logger.exception("Error obteniendo comparables")
+        raise HTTPException(status_code=500, detail="Error obteniendo comparables.")
 
 
 @router.get("/compare")
@@ -690,7 +726,8 @@ def compare_companies(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error ejecutando comparador: {str(e)}")
+        logger.exception("Error ejecutando comparador")
+        raise HTTPException(status_code=500, detail="Error ejecutando comparador.")
 
 
 @router.get("/screener")
@@ -698,18 +735,36 @@ def get_screener(db: Session = Depends(get_db)):
     try:
         return get_screener_universe(db)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error cargando screener: {str(e)}")
+        logger.exception("Error cargando screener")
+        raise HTTPException(status_code=500, detail="Error cargando screener.")
 
 
 @router.post("/screener/sync")
 def post_screener_sync(
     batch_size: int = Query(15, ge=1, le=25),
+    _actor: User = Depends(require_roles("superadmin", "advisor")),
     db: Session = Depends(get_db),
 ):
+    global _LAST_SCREENER_SYNC_TS
+    if not _SCREENER_SYNC_LOCK.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="Ya hay una sincronización de screener en curso.")
     try:
-        return sync_screener_batch(db, batch_size=batch_size)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error sincronizando lote de screener: {str(e)}")
+        now_ts = time.monotonic()
+        if _LAST_SCREENER_SYNC_TS > 0 and (now_ts - _LAST_SCREENER_SYNC_TS) < _SCREENER_SYNC_COOLDOWN_SEC:
+            raise HTTPException(
+                status_code=429,
+                detail="Esperá unos segundos antes de lanzar otra sincronización de screener.",
+            )
+        result = sync_screener_batch(db, batch_size=batch_size)
+        _LAST_SCREENER_SYNC_TS = time.monotonic()
+        return result
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Error sincronizando lote de screener")
+        raise HTTPException(status_code=500, detail="Error sincronizando lote de screener.")
+    finally:
+        _SCREENER_SYNC_LOCK.release()
 
 
 _SEARCH_CACHE_TTL = timedelta(minutes=10)
@@ -1130,7 +1185,8 @@ def get_company_history(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error obteniendo historial: {str(e)}")
+        logger.exception("Error obteniendo historial")
+        raise HTTPException(status_code=500, detail="Error obteniendo historial.")
 
 
 @router.get("/gurus")
@@ -1156,4 +1212,5 @@ def get_guru_portfolio_endpoint(
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error obteniendo cartera 13F del fondo: {str(e)}")
+        logger.exception("Error obteniendo cartera 13F del fondo")
+        raise HTTPException(status_code=500, detail="Error obteniendo cartera 13F del fondo.")

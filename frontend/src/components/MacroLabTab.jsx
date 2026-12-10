@@ -1116,7 +1116,7 @@ export default function MacroLabTab() {
                 <th className="py-2.5 px-3 text-left">ETF Proxy</th>
                 <th className="py-2.5 px-3">Cotización</th>
                 <th className="py-2.5 px-3">P/E Actual (LTM)</th>
-                <th className="py-2.5 px-3">P/E Forward (NTM)</th>
+                <th className="py-2.5 px-3">Dividend Yield</th>
                 <th className="py-2.5 px-3">Earnings Yield</th>
                 <th className="py-2.5 px-3">Prom. Histórico P/E</th>
                 <th className="py-2.5 px-4">Prima / (Descuento)</th>
@@ -1149,7 +1149,7 @@ export default function MacroLabTab() {
                       {idxRow.pe_trailing ? `${idxRow.pe_trailing.toFixed(2)}x` : "-"}
                     </td>
                     <td className="py-2.5 px-3 tabular-nums text-gray-700">
-                      {idxRow.pe_forward ? `${idxRow.pe_forward.toFixed(2)}x` : "-"}
+                      {idxRow.dividend_yield_pct != null ? `${idxRow.dividend_yield_pct.toFixed(2)}%` : "-"}
                     </td>
                     <td className="py-2.5 px-3 tabular-nums text-gray-700">
                       {idxRow.earnings_yield_pct

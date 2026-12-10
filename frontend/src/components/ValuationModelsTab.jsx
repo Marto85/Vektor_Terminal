@@ -2233,6 +2233,9 @@ export default function ValuationModelsTab({
           </>
         )
       )}
+      <p className="text-[10px] text-gray-400 text-center pt-2 border-t border-gray-100">
+        Uso exclusivamente informativo y analítico — no constituye asesoramiento financiero ni recomendación de compra o venta. Modelo Vektor DCF v2 · Fuentes: SEC EDGAR & Yahoo Finance.
+      </p>
     </div>
   );
 }

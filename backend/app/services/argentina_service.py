@@ -5,7 +5,7 @@ import html
 import re
 import threading
 from typing import Any
-import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as ET
 
 import pandas as pd
 import requests

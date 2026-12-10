@@ -103,6 +103,9 @@ def test_login_superadmin_and_rbac_user_lifecycle(api_client):
         cli_forbidden = client.get("/api/v1/admin/users", headers=cli_headers)
         assert cli_forbidden.status_code == 403
 
+        cli_sync_forbidden = client.post("/api/v1/screener/sync", headers=cli_headers)
+        assert cli_sync_forbidden.status_code == 403
+
         # 6b. Advisor recibe 403 al intentar cambiar email vía PATCH /admin/users/{id}
         adv_patch_forbidden = client.patch(
             f"/api/v1/admin/users/{client_id}",

@@ -198,3 +198,28 @@ def test_valuation_service_reit_routing_and_split_factors():
     assert factors["2023"] == 2.0
     assert factors["2024"] == 1.0
     assert factors["2025"] == 1.0
+
+
+def test_dcf_preserves_explicit_zeros():
+    from app.services.dcf_engine import _evaluate_dcf_price
+
+    res = _evaluate_dcf_price(
+        {
+            "shares_mm": 100.0,
+            "revenue_base_mm": 1000.0,
+            "net_debt_mm": 0.0,
+            "current_price": 10.0,
+            "rev_growth_pct": 0.0,
+            "ebit_margin_pct": 0.0,
+            "target_ebit_margin_pct": 0.0,
+            "da_sales_pct": 0.0,
+            "capex_stage1_pct": 0.0,
+            "capex_terminal_pct": 0.0,
+            "nwc_pct_of_delta_rev": 0.0,
+        },
+        include_details=True,
+    )
+    assert res["solvable"] is True
+    assert res["fcf_year1_mm"] == 0.0
+    assert res["fcf_year5_mm"] == 0.0
+    assert res["steady_fcf_terminal_mm"] == 0.0
