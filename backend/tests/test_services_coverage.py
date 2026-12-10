@@ -228,7 +228,7 @@ def test_dcf_preserves_explicit_zeros():
 def test_dcf_terminal_coherence_and_net_claims_bridge():
     from app.services.dcf_engine import _evaluate_dcf_price
 
-    base = _evaluate_dcf_price(
+    low_term_capex = _evaluate_dcf_price(
         {
             "shares_mm": 100.0,
             "revenue_base_mm": 1000.0,
@@ -240,6 +240,21 @@ def test_dcf_terminal_coherence_and_net_claims_bridge():
             "da_sales_pct": 5.0,
             "capex_stage1_pct": 5.0,
             "capex_terminal_pct": 1.0,  # Menor que D&A -> en terminal se fuerza >= D&A (5%)
+        },
+        include_details=True,
+    )
+    base = _evaluate_dcf_price(
+        {
+            "shares_mm": 100.0,
+            "revenue_base_mm": 1000.0,
+            "net_debt_mm": 100.0,
+            "net_claims_mm": 0.0,
+            "current_price": 10.0,
+            "rev_growth_pct": 5.0,
+            "ebit_margin_pct": 20.0,
+            "da_sales_pct": 5.0,
+            "capex_stage1_pct": 5.0,
+            "capex_terminal_pct": 5.0,
         },
         include_details=True,
     )
@@ -258,5 +273,5 @@ def test_dcf_terminal_coherence_and_net_claims_bridge():
         },
         include_details=True,
     )
-    assert base["steady_fcf_terminal_mm"] == with_claims["steady_fcf_terminal_mm"]
+    assert low_term_capex["steady_fcf_terminal_mm"] == base["steady_fcf_terminal_mm"]
     assert round(base["intrinsic_price"] - with_claims["intrinsic_price"], 2) == 2.0
