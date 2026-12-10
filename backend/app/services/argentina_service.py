@@ -611,7 +611,7 @@ def _compute_sovereign_bond_analytics(
     }
 
 
-def _extract_image_from_rss_item(item: ET.Element, desc_raw: str) -> str | None:
+def _extract_image_from_rss_item(item: Any, desc_raw: str) -> str | None:
     for child in item:
         tag_l = child.tag.lower()
         if tag_l.endswith("content") or tag_l.endswith("thumbnail") or tag_l == "enclosure":
