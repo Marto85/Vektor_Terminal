@@ -288,6 +288,20 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (loadingAuth || isAuthenticated || pendingResetToken) return;
+    const path = location.pathname || "/";
+    const search = location.search || "";
+    const isSpecialAuthFlow =
+      path.startsWith("/share") ||
+      search.includes("reset_token=") ||
+      search.includes("verify_token=") ||
+      search.includes("oauth_token=");
+    if (!isSpecialAuthFlow && path !== "/") {
+      navigate("/", { replace: true });
+    }
+  }, [loadingAuth, isAuthenticated, pendingResetToken, location.pathname, location.search, navigate]);
+
+  useEffect(() => {
     if (!isAuthenticated) return;
     let cancelled = false;
     Promise.resolve().then(() => {
