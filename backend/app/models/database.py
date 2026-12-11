@@ -50,6 +50,7 @@ class User(Base):
     email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     must_change_password: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    notification_channel: Mapped[str] = mapped_column(String(20), nullable=False, default="email")  # email | push | both | none
     advisor_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
@@ -344,7 +345,32 @@ class AuditLog(Base):
     target_type: Mapped[str] = mapped_column(String(60), nullable=False)
     target_id: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
     details: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now, nullable=False, index=True)
+
+
+class PushSubscription(Base):
+    __tablename__ = "push_subscriptions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    endpoint: Mapped[str] = mapped_column(Text, nullable=False)
+    p256dh: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    auth: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now, nullable=False)
+
+
+class AlertRule(Base):
+    __tablename__ = "alert_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    ticker: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    rule_type: Mapped[str] = mapped_column(String(32), nullable=False)  # price_below | price_above | pe_below | guru_buy | new_filing
+    threshold: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    channel: Mapped[str] = mapped_column(String(20), nullable=False, default="both")  # email | push | both
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_triggered_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now, nullable=False)
 
 
 def run_schema_migrations() -> None:
@@ -366,6 +392,8 @@ def run_schema_migrations() -> None:
             conn.execute(text("ALTER TABLE users ADD COLUMN email_verified BOOLEAN DEFAULT TRUE NOT NULL"))
         if "token_version" not in existing_cols:
             conn.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 1 NOT NULL"))
+        if "notification_channel" not in existing_cols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN notification_channel VARCHAR(20) DEFAULT 'email' NOT NULL"))
 
         # Poblar username en filas previas que no lo tengan
         rows = conn.execute(text("SELECT id, email, username FROM users")).fetchall()

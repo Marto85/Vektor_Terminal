@@ -225,6 +225,7 @@ function App() {
   // Estado Multi-Watchlist y Notificaciones (aislado por usuario)
   const [watchlistData, setWatchlistData] = useState(null);
   const [showAlertsPopover, setShowAlertsPopover] = useState(false);
+  const [notifChannel, setNotifChannel] = useState("email");
   const alertsPopoverRef = useRef(null);
 
   // Menú de usuario y modales de autenticación/administración
@@ -1253,7 +1254,15 @@ function App() {
             <div className="relative" ref={alertsPopoverRef}>
               <button
                 type="button"
-                onClick={() => setShowAlertsPopover((prev) => !prev)}
+                onClick={() => {
+                  const next = !showAlertsPopover;
+                  setShowAlertsPopover(next);
+                  if (next) {
+                    apiClient.get("/notifications/preferences").then((res) => {
+                      if (res.data?.channel) setNotifChannel(res.data.channel);
+                    }).catch(() => {});
+                  }
+                }}
                 title="Notificaciones y Alertas"
                 className="relative p-1.5 hover:text-white cursor-pointer"
               >
@@ -1342,6 +1351,30 @@ function App() {
                         </div>
                       ))
                     )}
+                  </div>
+                  <div className="px-4 py-2.5 bg-gray-50 border-t border-gray-200 flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-gray-600">
+                      Canal de alertas:
+                    </span>
+                    <select
+                      aria-label="Preferencia de canal de notificaciones"
+                      value={notifChannel}
+                      onChange={async (e) => {
+                        const ch = e.target.value;
+                        setNotifChannel(ch);
+                        try {
+                          await apiClient.put("/notifications/preferences", { channel: ch });
+                        } catch {
+                          // Ignorar error silenciosamente en selector rápido
+                        }
+                      }}
+                      className="px-2 py-1 rounded border border-gray-300 bg-white text-[11px] font-semibold text-gray-800 cursor-pointer"
+                    >
+                      <option value="email">Solo Email</option>
+                      <option value="push">Solo Push</option>
+                      <option value="both">Email + Push</option>
+                      <option value="none">Desactivadas</option>
+                    </select>
                   </div>
                 </div>
               )}

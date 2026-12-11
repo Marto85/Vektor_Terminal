@@ -1282,3 +1282,103 @@ def post_internal_warmup(
         except Exception:
             logger.exception("Error pre-calentando gurú %s", cik)
     return {"status": "ok", "warmed": warmed}
+
+
+class NotificationPrefPayload(BaseModel):
+    channel: str = Field(..., max_length=20)
+
+
+class PushSubscriptionPayload(BaseModel):
+    endpoint: str = Field(..., max_length=1000)
+    p256dh: str | None = Field(None, max_length=255)
+    auth: str | None = Field(None, max_length=255)
+
+
+class AlertRulePayload(BaseModel):
+    ticker: str = Field(..., min_length=1, max_length=24)
+    rule_type: str = Field(..., max_length=32)
+    threshold: float | None = None
+    channel: str | None = Field(None, max_length=20)
+
+
+@router.get("/notifications/preferences")
+def get_my_notification_preferences(current_user: User = Depends(get_current_user)):
+    from app.services.notifications_service import get_notification_preferences
+
+    return get_notification_preferences(current_user)
+
+
+@router.put("/notifications/preferences")
+def put_my_notification_preferences(
+    payload: NotificationPrefPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.services.notifications_service import update_notification_preferences
+
+    return update_notification_preferences(db, current_user, payload.channel)
+
+
+@router.post("/notifications/push-subscribe")
+def post_push_subscribe(
+    payload: PushSubscriptionPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.services.notifications_service import register_push_subscription
+
+    return register_push_subscription(db, current_user, payload.endpoint, payload.p256dh, payload.auth)
+
+
+@router.get("/alerts/rules")
+def get_my_alert_rules(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.services.notifications_service import list_alert_rules
+
+    return {"rules": list_alert_rules(db, current_user)}
+
+
+@router.post("/alerts/rules")
+def post_my_alert_rule(
+    payload: AlertRulePayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.services.notifications_service import create_alert_rule
+
+    return create_alert_rule(
+        db, current_user, payload.ticker, payload.rule_type, payload.threshold, payload.channel
+    )
+
+
+@router.delete("/alerts/rules/{rule_id}")
+def delete_my_alert_rule(
+    rule_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.services.notifications_service import delete_alert_rule
+
+    return delete_alert_rule(db, current_user, rule_id)
+
+
+@router.post("/internal/evaluate-alerts")
+def post_evaluate_alerts(
+    _admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+):
+    from app.services.notifications_service import evaluate_alert_rules
+
+    return evaluate_alert_rules(db)
+
+
+@router.get("/admin/data-quality")
+def get_admin_data_quality(
+    _admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+):
+    from app.services.data_quality_service import build_data_quality_summary
+
+    return build_data_quality_summary(db)

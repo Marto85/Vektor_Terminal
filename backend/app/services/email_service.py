@@ -73,6 +73,16 @@ def _deliver_email(
     return {"delivery": "console"}
 
 
+def send_generic_email(to_email: str, subject: str, body_text: str) -> dict:
+    return _deliver_email(
+        to_email=to_email,
+        subject=subject,
+        text_body=body_text,
+        console_tag="ALERTA VEKTOR",
+        console_lines=[subject, body_text],
+    )
+
+
 def send_recovery_email(
     to_email: str,
     full_name: str,

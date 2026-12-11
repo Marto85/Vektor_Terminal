@@ -39,6 +39,10 @@ export default function UserManagementModal({ isOpen, onClose }) {
   const [editingEmailId, setEditingEmailId] = useState(null);
   const [editingEmailVal, setEditingEmailVal] = useState("");
   const [savingEmail, setSavingEmail] = useState(false);
+  const [activeTab, setActiveTab] = useState("users"); // users | quality
+  const [dqData, setDqData] = useState(null);
+  const [dqLoading, setDqLoading] = useState(false);
+  const [warmingUp, setWarmingUp] = useState(false);
 
   // Formulario de alta (solo superadmin)
   const [fullName, setFullName] = useState("");
@@ -168,6 +172,34 @@ useEffect(() => {
     }
   };
 
+  const fetchDataQuality = async () => {
+    setDqLoading(true);
+    setError("");
+    try {
+      const res = await apiClient.get("/admin/data-quality");
+      setDqData(res.data);
+    } catch (err) {
+      setError(err?.response?.data?.detail || "No se pudo cargar el estado de calidad de datos.");
+    } finally {
+      setDqLoading(false);
+    }
+  };
+
+  const handleWarmup = async () => {
+    setWarmingUp(true);
+    setError("");
+    setFeedback("");
+    try {
+      const res = await apiClient.post("/internal/warmup");
+      setFeedback(`Pre-calentamiento completado: ${(res.data?.warmed || []).join(", ")}`);
+      await fetchDataQuality();
+    } catch (err) {
+      setError(err?.response?.data?.detail || "Error ejecutando pre-calentamiento.");
+    } finally {
+      setWarmingUp(false);
+    }
+  };
+
   const handleStartEditEmail = (target) => {
     setError("");
     setFeedback("");
@@ -233,6 +265,36 @@ useEffect(() => {
         </div>
 
         <div className="p-6 overflow-y-auto space-y-6">
+          {isSuperAdmin && (
+            <div className="flex items-center gap-2 border-b border-gray-200 pb-3">
+              <button
+                type="button"
+                onClick={() => setActiveTab("users")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                  activeTab === "users"
+                    ? "bg-[#ff6600] text-white"
+                    : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                }`}
+              >
+                Usuarios y Roles
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("quality");
+                  if (!dqData) fetchDataQuality();
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                  activeTab === "quality"
+                    ? "bg-[#ff6600] text-white"
+                    : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                }`}
+              >
+                Centro de Calidad de Datos
+              </button>
+            </div>
+          )}
+
           {error && (
             <div className="flex items-start gap-2 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg p-3">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -247,7 +309,58 @@ useEffect(() => {
             </div>
           )}
 
-          {isSuperAdmin && (
+          {isSuperAdmin && activeTab === "quality" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-gray-600">
+                  Estado de cachés persistentes en base de datos y frescura de fuentes externas.
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={fetchDataQuality}
+                    disabled={dqLoading}
+                    className="px-3 py-1.5 rounded-lg border border-gray-300 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer disabled:opacity-60"
+                  >
+                    {dqLoading ? "Actualizando..." : "Refrescar"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleWarmup}
+                    disabled={warmingUp}
+                    className="px-3 py-1.5 rounded-lg bg-[#ff6600] hover:bg-[#e55a00] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                  >
+                    {warmingUp ? "Pre-calentando..." : "Pre-calentar cachés"}
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {(dqData?.caches || []).map((c) => (
+                  <div key={c.id} className="border border-gray-200 rounded-lg p-3.5 bg-gray-50/70">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-gray-900">{c.label}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          c.status === "ok"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {c.status}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 text-xs text-gray-600">
+                      Registros: <strong className="text-gray-900">{c.count}</strong>
+                      {c.age_hours != null ? ` · Antigüedad: ${c.age_hours}h` : ""}
+                      {c.stale_count != null ? ` · Históricos (>140d): ${c.stale_count}` : ""}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === "users" && isSuperAdmin && (
             <form
               onSubmit={handleCreate}
               className="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-3"
@@ -324,7 +437,8 @@ useEffect(() => {
             </form>
           )}
 
-          <div className="border border-gray-200 rounded-lg overflow-hidden">
+          {activeTab === "users" && (
+            <div className="border border-gray-200 rounded-lg overflow-hidden">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-200 text-[11px] font-semibold uppercase text-gray-500">
@@ -332,7 +446,58 @@ useEffect(() => {
                   <th className="py-2.5 px-3">Rol</th>
                   <th className="py-2.5 px-3">Asesor asignado</th>
                   <th className="py-2.5 px-3">Estado</th>
-                  {isSuperAdmin && (
+                  {isSuperAdmin && activeTab === "quality" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-gray-600">
+                  Estado de cachés persistentes en base de datos y frescura de fuentes externas.
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={fetchDataQuality}
+                    disabled={dqLoading}
+                    className="px-3 py-1.5 rounded-lg border border-gray-300 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer disabled:opacity-60"
+                  >
+                    {dqLoading ? "Actualizando..." : "Refrescar"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleWarmup}
+                    disabled={warmingUp}
+                    className="px-3 py-1.5 rounded-lg bg-[#ff6600] hover:bg-[#e55a00] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                  >
+                    {warmingUp ? "Pre-calentando..." : "Pre-calentar cachés"}
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {(dqData?.caches || []).map((c) => (
+                  <div key={c.id} className="border border-gray-200 rounded-lg p-3.5 bg-gray-50/70">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-gray-900">{c.label}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          c.status === "ok"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {c.status}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 text-xs text-gray-600">
+                      Registros: <strong className="text-gray-900">{c.count}</strong>
+                      {c.age_hours != null ? ` · Antigüedad: ${c.age_hours}h` : ""}
+                      {c.stale_count != null ? ` · Históricos (>140d): ${c.stale_count}` : ""}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === "users" && isSuperAdmin && (
                     <th className="py-2.5 px-3 text-right">Acciones</th>
                   )}
                 </tr>
@@ -430,7 +595,58 @@ useEffect(() => {
                             </span>
                           )}
                         </td>
-                        {isSuperAdmin && (
+                        {isSuperAdmin && activeTab === "quality" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-gray-600">
+                  Estado de cachés persistentes en base de datos y frescura de fuentes externas.
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={fetchDataQuality}
+                    disabled={dqLoading}
+                    className="px-3 py-1.5 rounded-lg border border-gray-300 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer disabled:opacity-60"
+                  >
+                    {dqLoading ? "Actualizando..." : "Refrescar"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleWarmup}
+                    disabled={warmingUp}
+                    className="px-3 py-1.5 rounded-lg bg-[#ff6600] hover:bg-[#e55a00] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                  >
+                    {warmingUp ? "Pre-calentando..." : "Pre-calentar cachés"}
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {(dqData?.caches || []).map((c) => (
+                  <div key={c.id} className="border border-gray-200 rounded-lg p-3.5 bg-gray-50/70">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-gray-900">{c.label}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          c.status === "ok"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {c.status}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 text-xs text-gray-600">
+                      Registros: <strong className="text-gray-900">{c.count}</strong>
+                      {c.age_hours != null ? ` · Antigüedad: ${c.age_hours}h` : ""}
+                      {c.stale_count != null ? ` · Históricos (>140d): ${c.stale_count}` : ""}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === "users" && isSuperAdmin && (
                           <td className="py-2.5 px-3 text-right space-x-2">
                             <button
                               type="button"
@@ -472,6 +688,7 @@ useEffect(() => {
               </tbody>
             </table>
           </div>
+          )}
         </div>
       </div>
     </div>
