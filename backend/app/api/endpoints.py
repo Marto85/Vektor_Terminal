@@ -1382,3 +1382,153 @@ def get_admin_data_quality(
     from app.services.data_quality_service import build_data_quality_summary
 
     return build_data_quality_summary(db)
+
+
+class ValuationScenarioPayload(BaseModel):
+    scenario_name: str = Field(..., pattern="^(bear|base|bull)$")
+    probability_pct: float = Field(..., ge=0.0, le=100.0)
+    params_json: dict[str, Any] | None = None
+    intrinsic_price: float = Field(..., ge=0.0)
+    market_price: float | None = None
+
+
+class ScreenerFilterPayload(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    filters_json: dict[str, Any]
+
+
+@router.get("/company/{ticker}/scenarios")
+def get_company_valuation_scenarios(
+    ticker: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.models.database import ValuationSnapshot
+
+    sym = ticker.strip().upper()
+    rows = (
+        db.query(ValuationSnapshot)
+        .filter(ValuationSnapshot.user_id == current_user.id, ValuationSnapshot.ticker == sym)
+        .order_by(ValuationSnapshot.created_at.desc())
+        .limit(30)
+        .all()
+    )
+    latest_by_scen: dict[str, ValuationSnapshot] = {}
+    for r in rows:
+        if r.scenario_name not in latest_by_scen:
+            latest_by_scen[r.scenario_name] = r
+    total_prob = sum(float(r.probability_pct or 0.0) for r in latest_by_scen.values())
+    weighted_price = (
+        round(
+            sum(float(r.intrinsic_price) * float(r.probability_pct) for r in latest_by_scen.values()) / total_prob,
+            2,
+        )
+        if total_prob > 0
+        else None
+    )
+    return {
+        "ticker": sym,
+        "weighted_intrinsic_price": weighted_price,
+        "scenarios": [
+            {
+                "id": r.id,
+                "scenario_name": r.scenario_name,
+                "probability_pct": r.probability_pct,
+                "intrinsic_price": r.intrinsic_price,
+                "market_price": r.market_price,
+                "params_json": r.params_json,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rows
+        ],
+    }
+
+
+@router.post("/company/{ticker}/scenarios")
+def post_company_valuation_scenario(
+    ticker: str,
+    payload: ValuationScenarioPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.models.database import ValuationSnapshot
+
+    sym = ticker.strip().upper()
+    row = ValuationSnapshot(
+        user_id=int(current_user.id),
+        ticker=sym,
+        scenario_name=payload.scenario_name,
+        probability_pct=float(payload.probability_pct),
+        params_json=payload.params_json,
+        intrinsic_price=float(payload.intrinsic_price),
+        market_price=float(payload.market_price) if payload.market_price is not None else None,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {"status": "saved", "id": row.id, "ticker": sym, "scenario_name": row.scenario_name}
+
+
+@router.get("/screener/filters")
+def get_saved_screener_filters(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.models.database import SavedScreenerFilter
+
+    rows = (
+        db.query(SavedScreenerFilter)
+        .filter(SavedScreenerFilter.user_id == current_user.id)
+        .order_by(SavedScreenerFilter.created_at.desc())
+        .all()
+    )
+    return {
+        "filters": [
+            {
+                "id": r.id,
+                "name": r.name,
+                "filters_json": r.filters_json,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.post("/screener/filters")
+def post_saved_screener_filter(
+    payload: ScreenerFilterPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.models.database import SavedScreenerFilter
+
+    row = SavedScreenerFilter(
+        user_id=int(current_user.id),
+        name=payload.name.strip(),
+        filters_json=payload.filters_json,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {"status": "saved", "id": row.id, "name": row.name}
+
+
+@router.delete("/screener/filters/{filter_id}")
+def delete_saved_screener_filter(
+    filter_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.models.database import SavedScreenerFilter
+
+    row = (
+        db.query(SavedScreenerFilter)
+        .filter(SavedScreenerFilter.id == filter_id, SavedScreenerFilter.user_id == current_user.id)
+        .first()
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Filtro no encontrado.")
+    db.delete(row)
+    db.commit()
+    return {"status": "deleted", "id": filter_id}

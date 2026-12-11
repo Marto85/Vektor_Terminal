@@ -47,6 +47,10 @@ SCREENER_UNIVERSE: list[str] = [
     "EDN", "IRS", "CRESY", "LOMA", "TEO",
     # LatAm & Emergentes (7)
     "STNE", "PAGS", "XP", "ITUB", "PBR", "VALE", "BABA",
+    # Ampliación S&P 500, Industriales, Consumo & CEDEARs líderes (25)
+    "IBM", "CSCO", "ACN", "AXON", "MCO", "CB", "AON", "USB", "TJX", "ROST",
+    "MO", "MDLZ", "CL", "GILD", "BMY", "ZTS", "ETN", "HON", "FDX", "UPS",
+    "NEM", "GOLD", "GLD", "SPY", "QQQ",
 ]
 
 

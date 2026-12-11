@@ -653,6 +653,25 @@ def compute_portfolio_positions(
         total_invested_cost += pos["total_cost"]
         total_market_value += market_value
 
+        bond_code = sym.replace(".BA", "")
+        if len(bond_code) == 5 and bond_code.endswith("D"):
+            bond_code = bond_code[:-1]
+        bond_analytics: dict[str, Any] = {}
+        if bond_code in ("GD29", "GD30", "GD35", "GD38", "GD41", "GD46", "AL29", "AL30", "AL35", "AL41"):
+            try:
+                from app.services.argentina_service import _compute_sovereign_bond_analytics
+
+                ba = _compute_sovereign_bond_analytics(bond_code, effective_price if effective_price > 0 else None)
+                if ba:
+                    bond_analytics = {
+                        "asset_class": "fixed_income",
+                        "ytm_pct": ba.get("ytm_pct"),
+                        "parity_pct": ba.get("parity_pct"),
+                        "mod_duration": ba.get("mod_duration"),
+                    }
+            except Exception:
+                bond_analytics = {"asset_class": "fixed_income"}
+
         holdings.append(
             {
                 "ticker": sym,
@@ -668,6 +687,7 @@ def compute_portfolio_positions(
                 "realized_pnl": round(pos["realized_pnl"], 2),
                 "dividends": round(pos["dividends"], 2),
                 "weight_pct": 0.0,
+                **bond_analytics,
             }
         )
 

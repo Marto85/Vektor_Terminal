@@ -373,6 +373,30 @@ class AlertRule(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now, nullable=False)
 
 
+class ValuationSnapshot(Base):
+    __tablename__ = "valuation_snapshots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    ticker: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    scenario_name: Mapped[str] = mapped_column(String(20), nullable=False)  # bear | base | bull
+    probability_pct: Mapped[float] = mapped_column(Float, nullable=False, default=33.3)
+    params_json: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    intrinsic_price: Mapped[float] = mapped_column(Float, nullable=False)
+    market_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now, nullable=False)
+
+
+class SavedScreenerFilter(Base):
+    __tablename__ = "saved_screener_filters"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    filters_json: Mapped[Any] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now, nullable=False)
+
+
 def run_schema_migrations() -> None:
     """Agrega columnas nuevas a tablas existentes de forma idempotente (SQLite/PostgreSQL)."""
     inspector = inspect(engine)
