@@ -3,7 +3,6 @@ from typing import Any
 from sqlalchemy.orm import Session
 import yfinance as yf
 
-from app.models.database import CompanyData, CompanyMarketCache
 from app.core.yf_client import (
     _lookup_fx_multiplier,
     get_cached_market_snapshot,
@@ -542,8 +541,10 @@ def build_financial_health_report(
     y_curr = valid_years[-1]
     y_prev = valid_years[-2]
 
-    cache_row = db.query(CompanyMarketCache).filter(CompanyMarketCache.ticker == sym).first()
-    raw_cached_md = getattr(cache_row, "market_data", None) if cache_row else None
+    from app.core.yf_client import peek_cached_market_data
+    from app.services.company_service import peek_company_meta
+
+    raw_cached_md, _cached_md_stamp = peek_cached_market_data(sym, db)
     cached_md: dict[str, Any] = dict(raw_cached_md) if isinstance(raw_cached_md, dict) else {}
 
     md: dict[str, Any] = dict(cached_md)
@@ -564,17 +565,17 @@ def build_financial_health_report(
     raw_sec_fb = md.get("sec_fundamentals")
     sec_fb: dict[str, Any] = raw_sec_fb if isinstance(raw_sec_fb, dict) else {}
 
-    company_row = db.query(CompanyData).filter(CompanyData.ticker == sym).first()
+    company_meta = peek_company_meta(sym, db)
     sic_code: str | None = None
     sic_desc_raw = str(sec_fb.get("sic_description") or "").strip()
     entity_name_raw = str(sec_fb.get("entity_name") or "").strip()
-    if company_row is not None and isinstance(company_row.raw_facts, dict):
-        if company_row.raw_facts.get("sic") is not None:
-            sic_code = str(company_row.raw_facts.get("sic")).strip()
+    if isinstance(company_meta, dict):
+        if company_meta.get("sic"):
+            sic_code = str(company_meta.get("sic")).strip()
         if not sic_desc_raw:
-            sic_desc_raw = str(company_row.raw_facts.get("sicDescription") or "").strip()
+            sic_desc_raw = str(company_meta.get("sic_description") or "").strip()
         if not entity_name_raw:
-            entity_name_raw = str(company_row.raw_facts.get("entityName") or "").strip()
+            entity_name_raw = str(company_meta.get("entity_name") or "").strip()
 
     sector = str(info.get("sector") or md.get("sector") or "").strip()
     industry = str(info.get("industry") or md.get("industry") or sic_desc_raw or "").strip()
@@ -587,8 +588,8 @@ def build_financial_health_report(
     ).strip()
 
     reporting_currency = (
-        detect_reporting_currency(company_row.raw_facts)
-        if (company_row is not None and isinstance(company_row.raw_facts, dict))
+        str(company_meta.get("reporting_currency") or "USD").upper()
+        if isinstance(company_meta, dict) and company_meta.get("reporting_currency")
         else str(sec_fb.get("reporting_currency") or info.get("financialCurrency") or "USD").upper()
     )
     if reporting_currency == "USD" and info.get("financialCurrency"):

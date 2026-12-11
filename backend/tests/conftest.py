@@ -64,3 +64,14 @@ def api_client(db_session):
     finally:
         auth_routes._AUTH_RATE_BUCKETS.clear()
         app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def _reset_in_process_caches():
+    """Las cachés L1 son globales al proceso: se limpian entre pruebas para que no se contaminen."""
+    from app.core.row_cache import clear_all_row_caches
+    from app.services import macro_lab_service
+
+    clear_all_row_caches()
+    macro_lab_service._RF_STATE.update({"ts": 0.0, "ttl": 0.0, "val": None})
+    yield

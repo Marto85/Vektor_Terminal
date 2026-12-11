@@ -26,8 +26,9 @@ def build_data_quality_summary(db: Session) -> dict[str, Any]:
 
     comp_count = db.query(CompanyData).count()
     mkt_count = db.query(CompanyMarketCache).count()
-    guru_rows = db.query(GuruPortfolioCache).all()
-    macro_row = db.query(MacroSeriesCache).order_by(MacroSeriesCache.last_updated.desc()).first()
+    # Solo `report_date`: evita descargar el payload completo (13F) de cada gurú desde Neon
+    guru_rows = db.query(GuruPortfolioCache.report_date).all()
+    macro_row = db.query(MacroSeriesCache.last_updated).order_by(MacroSeriesCache.last_updated.desc()).first()
     profile_count = db.query(CompanyProfile).count()
     rules_count = db.query(AlertRule).filter(AlertRule.is_active == True).count()  # noqa: E712
 

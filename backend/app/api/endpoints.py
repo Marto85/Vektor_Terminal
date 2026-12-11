@@ -46,7 +46,7 @@ def _enforce_user_rate_limit(bucket: str, user: Any, max_calls: int = 60, window
             )
         hits.append(now)
         _USER_RATE_BUCKETS[key] = hits
-from app.models.database import CompanyData, CompanyProfile, PriceHistoryCache, SessionLocal, User, is_sqlite
+from app.models.database import CompanyProfile, PriceHistoryCache, SessionLocal, User, is_sqlite
 from app.core.yf_client import (
     _lookup_fx_multiplier,
     get_company_profile,
@@ -1019,12 +1019,13 @@ def get_company_history(
         shares_by_year: dict[str, float] = {}
         net_debt_by_year: dict[str, float] = {}
         try:
-            comp_row = db.query(CompanyData).filter(CompanyData.ticker == ticker.upper()).first()
-            raw_facts = getattr(comp_row, "raw_facts", None) if comp_row else None
-            if isinstance(raw_facts, dict) and raw_facts:
-                ann_rows = extract_annual_metrics(raw_facts)
-                is_foreign_adr = is_foreign_adr_filer(raw_facts)
-                sec_curr = detect_reporting_currency(raw_facts)
+            from app.services.company_service import get_parsed_financials
+
+            parsed_sum = get_parsed_financials(ticker.upper(), db)
+            ann_rows = parsed_sum.get("annual_metrics") or []
+            if isinstance(ann_rows, list) and ann_rows:
+                is_foreign_adr = bool(parsed_sum.get("is_foreign_adr"))
+                sec_curr = str(parsed_sum.get("reporting_currency") or "USD")
                 sec_fx = _lookup_fx_multiplier(sec_curr, trade_currency) if sec_curr != trade_currency else 1.0
                 candle_years = sorted({dt.strftime("%Y") for dt in hist[date_col]})
                 split_factors = _compute_split_factors_by_year(tk, candle_years)
@@ -1260,6 +1261,21 @@ def get_guru_portfolio_endpoint(
     except Exception:
         logger.exception("Error obteniendo cartera 13F del fondo")
         raise HTTPException(status_code=500, detail="Error obteniendo cartera 13F del fondo.")
+
+
+@router.get("/internal/cache-stats")
+def get_internal_cache_stats(
+    _admin: User = Depends(require_roles("superadmin")),
+):
+    """Aciertos/fallos de las cachés L1 en memoria que reducen la transferencia de red hacia Neon.
+
+    Sirve para confirmar en producción que el cupo mensual de 5 GB de Neon deja de agotarse: con el
+    screener, las valuaciones y los snapshots de mercado bien cacheados, `hits` debería ser varias
+    veces mayor que `misses` después de los primeros minutos de uso normal.
+    """
+    from app.core.row_cache import all_row_cache_stats
+
+    return {"caches": all_row_cache_stats()}
 
 
 @router.post("/internal/warmup")
@@ -1563,14 +1579,17 @@ def get_unified_calendar_events(
         {"date": f"{yr}-11-14", "category": "13F", "title": "Vencimiento presentaciones SEC 13F-HR (Q3)"},
         {"date": f"{yr + 1}-02-14", "category": "13F", "title": "Vencimiento presentaciones SEC 13F-HR (Q4)"},
     ]
-    rows = db.query(CompanyMarketCache).limit(80).all()
-    for r in rows:
-        md = r.market_data if isinstance(r.market_data, dict) else {}
-        info = md.get("info") if isinstance(md.get("info"), dict) else {}
-        ex_div = info.get("exDividendDate")
+    # Solo se extrae `info.exDividendDate` en la base (unos bytes por fila) en vez de descargar todo `market_data`
+    ex_div_expr = CompanyMarketCache.market_data["info"]["exDividendDate"].as_string()
+    rows = db.query(CompanyMarketCache.ticker, ex_div_expr).limit(80).all()
+    for row_ticker, ex_div_raw in rows:
+        try:
+            ex_div = float(ex_div_raw) if ex_div_raw is not None else None
+        except (TypeError, ValueError):
+            ex_div = None
         if isinstance(ex_div, (int, float)) and ex_div > 1_000_000_000:
             dt_str = datetime.fromtimestamp(float(ex_div), tz=timezone.utc).strftime("%Y-%m-%d")
-            events.append({"date": dt_str, "category": "dividend", "ticker": r.ticker, "title": f"Ex-Dividendo {r.ticker}"})
+            events.append({"date": dt_str, "category": "dividend", "ticker": row_ticker, "title": f"Ex-Dividendo {row_ticker}"})
     events.sort(key=lambda e: e["date"])
     upcoming = [e for e in events if e["date"] >= today.isoformat()][:40]
     return {"as_of": today.isoformat(), "events": upcoming}
@@ -1634,13 +1653,12 @@ def post_company_filing_qa(
 ):
     """Asistente lector de balances SEC 10-K/20-F con citas (N7)."""
     import os
-    from app.models.database import CompanyData
+    from app.services.company_service import peek_company_meta
 
     sym = ticker.strip().upper()
-    row = db.query(CompanyData).filter(CompanyData.ticker == sym).first()
-    rf = row.raw_facts if (row and isinstance(row.raw_facts, dict)) else {}
-    entity_name = rf.get("entityName") or sym
-    cik = rf.get("cik") or "N/D"
+    meta = peek_company_meta(sym, db) or {}
+    entity_name = meta.get("entity_name") or sym
+    cik = meta.get("cik") or "N/D"
 
     gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
     if gemini_key:

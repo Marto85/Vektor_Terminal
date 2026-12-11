@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
-from app.models.database import CompanyData, CompanyOwnershipCache, is_sqlite
+from app.models.database import CompanyOwnershipCache, is_sqlite
 from app.core.yf_client import get_cached_market_snapshot, resolve_shares_mm, SEC_HEADERS
 
 OWNERSHIP_CACHE_TTL = timedelta(hours=12)
@@ -395,8 +395,9 @@ def build_ownership_and_insiders_report(ticker_symbol: str, db: Session) -> dict
     insider_txs, insider_summary = _normalize_insider_transactions(insider_df, limit=30)
 
     if not institutional_holders or not insider_txs:
-        company_row = db.query(CompanyData).filter(CompanyData.ticker == sym).first()
-        cik_str = str(company_row.cik) if (company_row is not None and company_row.cik is not None) else None
+        from app.services.company_service import peek_company_cik
+
+        cik_str = peek_company_cik(sym, db)
         sec_inst, sec_txs = _fetch_sec_ownership_fallback(cik_str, price)
         if not institutional_holders and sec_inst:
             institutional_holders = sec_inst

@@ -1612,17 +1612,11 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
 
     rf_pct = 4.25
     try:
-        from app.models.database import MacroSeriesCache
+        from app.services.macro_lab_service import get_latest_ust10y_pct
 
-        macro_row = db.query(MacroSeriesCache).filter(MacroSeriesCache.cache_key == "macro_lab_v1").first()
-        macro_payload = getattr(macro_row, "payload", None) if macro_row else None
-        if isinstance(macro_payload, dict):
-            tl = macro_payload.get("timeline") or []
-            for pt in reversed(tl):
-                u10 = pt.get("ust_10y") if isinstance(pt, dict) else None
-                if isinstance(u10, (int, float)) and 1.5 <= float(u10) <= 9.0:
-                    rf_pct = round(float(u10), 2)
-                    break
+        _rf_live = get_latest_ust10y_pct(db)
+        if _rf_live is not None:
+            rf_pct = _rf_live
     except Exception:
         rf_pct = 4.25
 

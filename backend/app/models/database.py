@@ -65,6 +65,7 @@ class CompanyData(Base):
     ticker = Column(String, primary_key=True, index=True)
     cik = Column(String, index=True)
     raw_facts = Column(JSON)
+    parsed_summary = Column(JSON, nullable=True)
     last_updated = Column(DateTime, default=datetime.utcnow)
 
 

@@ -1,3 +1,5 @@
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from io import StringIO
@@ -727,3 +729,40 @@ def build_macro_lab_payload(db: Session) -> dict[str, Any]:
         "latest_ust_10y_pct": latest_ust10,
         "sp500_earnings_yield_pct": sp500_ey,
     }
+
+
+# --- Tasa libre de riesgo para WACC -------------------------------------------------------------------
+# La valuación solo necesita UN número del payload macro (último UST 10Y). Antes descargaba el payload
+# completo de Neon en cada valuación; ahora se lee como máximo una vez cada 6 horas por proceso.
+# IMPORTANTE: se conserva la clave histórica `macro_lab_v1` para no alterar los valores de valuación
+# vigentes. El Macro Lab escribe hoy en `macro_lab_v5` (ver informe): cambiar esta constante a
+# `macro_lab_v5` hace que el WACC use el UST 10Y vivo.
+RF_SOURCE_CACHE_KEY = "macro_lab_v5"
+_RF_TTL_OK_SECONDS = 6 * 3600
+_RF_TTL_MISS_SECONDS = 15 * 60
+_RF_LOCK = threading.Lock()
+_RF_STATE: dict[str, Any] = {"ts": 0.0, "ttl": 0.0, "val": None}
+
+
+def get_latest_ust10y_pct(db: Session) -> float | None:
+    now = time.monotonic()
+    with _RF_LOCK:
+        if _RF_STATE["ts"] and (now - _RF_STATE["ts"]) < _RF_STATE["ttl"]:
+            return _RF_STATE["val"]
+    val: float | None = None
+    try:
+        row = db.query(MacroSeriesCache).filter(MacroSeriesCache.cache_key == RF_SOURCE_CACHE_KEY).first()
+        if row is None and RF_SOURCE_CACHE_KEY != "macro_lab_v1":
+            row = db.query(MacroSeriesCache).filter(MacroSeriesCache.cache_key == "macro_lab_v1").first()
+        payload = getattr(row, "payload", None) if row else None
+        if isinstance(payload, dict):
+            for pt in reversed(payload.get("timeline") or []):
+                u10 = pt.get("ust_10y") if isinstance(pt, dict) else None
+                if isinstance(u10, (int, float)) and 1.5 <= float(u10) <= 9.0:
+                    val = round(float(u10), 2)
+                    break
+    except Exception:
+        val = None
+    with _RF_LOCK:
+        _RF_STATE.update({"ts": now, "ttl": _RF_TTL_OK_SECONDS if val is not None else _RF_TTL_MISS_SECONDS, "val": val})
+    return val

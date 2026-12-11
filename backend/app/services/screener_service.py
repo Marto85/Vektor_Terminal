@@ -2,7 +2,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 import gc
 from typing import Any
+from sqlalchemy import func
 from sqlalchemy.orm import Session
+
+from app.core.row_cache import CompressedRowCache
 
 from app.models.database import CompanyMarketCache, SessionLocal
 from app.core.yf_client import (
@@ -199,7 +202,7 @@ def _extract_screener_row(
     }
 
 
-def get_screener_universe(db: Session, bootstrap_limit: int = 4) -> dict[str, Any]:
+def _build_screener_universe(db: Session, bootstrap_limit: int = 4) -> dict[str, Any]:
     """
     Devuelve de inmediato todas las empresas cacheadas en Neon/SQLite sin bloquear
     en refrescos masivos de red. El refresco de esquemas/nuevos emisores se realiza
@@ -250,7 +253,55 @@ def get_screener_universe(db: Session, bootstrap_limit: int = 4) -> dict[str, An
         "pending_sync": pending_count,
         "stale_count": stale_count,
         "sectors": sorted(sectors_set),
+        "_updated_at_all": [dt.isoformat() for dt in updated_map.values() if isinstance(dt, datetime)],
     }
+
+
+# Caché L1 del resultado del screener (lista compacta de ~150-175 filas). Antes cada request recorría y descargaba
+# TODOS los `market_data` de Neon (decenas de KB por emisor). Ahora una consulta agregada diminuta valida la marca
+# (cantidad de filas, última actualización) y solo se reconstruye cuando algún snapshot cambió.
+_SCREENER_L1 = CompressedRowCache("screener_universe", max_bytes=8 * 1024 * 1024)
+
+
+def _screener_stamp(db: Session) -> tuple[int, Any]:
+    cnt, last = db.query(func.count(CompanyMarketCache.ticker), func.max(CompanyMarketCache.last_updated)).one()
+    return int(cnt or 0), last
+
+
+def _apply_clock_fields(payload: dict[str, Any]) -> dict[str, Any]:
+    """Recalcula `updated_ago_hours` y `stale_count`, que dependen de la hora actual (no de los datos)."""
+    now = datetime.utcnow()
+    stamps = payload.pop("_updated_at_all", []) or []
+    stale = 0
+    for iso in stamps:
+        try:
+            if (now - datetime.fromisoformat(iso)) >= SCREENER_REFRESH_TTL:
+                stale += 1
+        except ValueError:
+            continue
+    payload["stale_count"] = stale
+    for item in payload.get("items", []):
+        iso = item.get("updated_at")
+        if isinstance(iso, str):
+            try:
+                item["updated_ago_hours"] = round((now - datetime.fromisoformat(iso)).total_seconds() / 3600.0, 1)
+            except ValueError:
+                pass
+    return payload
+
+
+def get_screener_universe(db: Session, bootstrap_limit: int = 4) -> dict[str, Any]:
+    key = f"{id(db.get_bind())}:screener"
+    stamp = _screener_stamp(db)
+    if stamp[0] > 0:
+        cached = _SCREENER_L1.get(key, stamp)
+        if isinstance(cached, dict):
+            return _apply_clock_fields(cached)
+
+    result = _build_screener_universe(db, bootstrap_limit)
+    if stamp[0] > 0 and _screener_stamp(db) == stamp:
+        _SCREENER_L1.put(key, stamp, result)
+    return _apply_clock_fields(result)
 
 
 def sync_screener_batch(db: Session, batch_size: int = 4) -> dict[str, Any]:

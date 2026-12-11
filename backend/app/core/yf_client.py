@@ -10,12 +10,12 @@ import defusedxml.ElementTree as ET
 import pandas as pd
 import yfinance as yf
 from deep_translator import GoogleTranslator, MyMemoryTranslator
+from app.core.row_cache import CompressedRowCache
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 from app.core.config import SEC_USER_AGENT
 from app.models.database import (
-    CompanyData,
     CompanyProfile,
     CompanyMarketCache,
     CompanyEstimatesCache,
@@ -1001,12 +1001,14 @@ def _extract_sec_fundamental_fallbacks(ticker_upper: str, db: Session) -> dict[s
     if ebt_curr is not None and ebt_curr > 0 and tax_curr is not None and tax_curr >= 0:
         eff_tax = min(max(tax_curr / ebt_curr, 0.0), 0.45)
 
-    company_row = db.query(CompanyData).filter(CompanyData.ticker == ticker_upper).first()
+    from app.services.company_service import peek_company_meta
+
+    _meta_c = peek_company_meta(ticker_upper, db)
     sic_desc = ""
     entity_name = ""
-    if company_row is not None and isinstance(company_row.raw_facts, dict):
-        sic_desc = str(company_row.raw_facts.get("sicDescription") or "")
-        entity_name = str(company_row.raw_facts.get("entityName") or "")
+    if isinstance(_meta_c, dict):
+        sic_desc = str(_meta_c.get("sic_description") or "")
+        entity_name = str(_meta_c.get("entity_name") or "")
 
     return {
         "fiscal_year": latest_yr,
@@ -1108,6 +1110,38 @@ def _extract_ltm_cashflow_metrics(
     }
 
 
+# Caché L1 (en proceso) de `company_market_cache.market_data`: se valida contra `last_updated`
+# y evita descargar el JSON completo de Neon en cada endpoint que necesita el snapshot.
+_MARKET_L1 = CompressedRowCache("market_data")
+
+
+def peek_cached_market_data(ticker_upper: str, db: Session) -> tuple[dict[str, Any] | None, datetime | None]:
+    """Devuelve (market_data, last_updated) desde la caché L1 o Neon, sin refrescar por red."""
+    meta = (
+        db.query(CompanyMarketCache.last_updated)
+        .filter(CompanyMarketCache.ticker == ticker_upper)
+        .first()
+    )
+    if meta is None:
+        return None, None
+    stamp = meta[0]
+    key = f"{id(db.get_bind())}:{ticker_upper}"
+    hit = _MARKET_L1.get(key, stamp)
+    if isinstance(hit, dict):
+        return hit, stamp
+    row = (
+        db.query(CompanyMarketCache)
+        .filter(CompanyMarketCache.ticker == ticker_upper)
+        .first()
+    )
+    if row is None:
+        return None, None
+    payload = row.market_data if isinstance(row.market_data, dict) else None
+    if payload is not None:
+        _MARKET_L1.put(key, row.last_updated, payload)
+    return payload, row.last_updated
+
+
 def get_cached_market_snapshot(ticker_symbol: str, db: Session) -> dict[str, Any]:
     """
     Obtiene datos de mercado (precio, cambio, acciones, deuda neta, fx_rate, cf_ltm, noticias,
@@ -1116,33 +1150,26 @@ def get_cached_market_snapshot(ticker_symbol: str, db: Session) -> dict[str, Any
     ticker_upper = ticker_symbol.upper()
     now = datetime.utcnow()
 
-    cached_row = (
-        db.query(CompanyMarketCache)
-        .filter(CompanyMarketCache.ticker == ticker_upper)
-        .first()
-    )
+    cached_payload, updated_at = peek_cached_market_data(ticker_upper, db)
 
-    if cached_row is not None:
-        updated_at: Any = cached_row.last_updated
-        cached_payload: Any = cached_row.market_data
-        if isinstance(updated_at, datetime) and isinstance(cached_payload, dict):
-            cf_block = cached_payload.get("cf_ltm")
-            has_valid_cf = isinstance(cf_block, dict) and cf_block.get("schema_version") == CF_LTM_SCHEMA_VERSION
-            cached_price = float(cached_payload.get("price") or 0.0)
-            cached_info = cached_payload.get("info")
-            has_info = isinstance(cached_info, dict) and len(cached_info) > 0
-            has_sec_fb = isinstance(cached_payload.get("sec_fundamentals"), dict) and len(cached_payload["sec_fundamentals"]) > 0
-            has_shares = float(cached_payload.get("shares_mm") or 0.0) > 0.0
-            has_mcap_info = isinstance(cached_info, dict) and bool(cached_info.get("marketCap"))
-            if (
-                cached_price > 0
-                and (has_info or has_sec_fb)
-                and (has_shares or has_mcap_info)
-                and (now - updated_at) < MARKET_CACHE_TTL
-                and "fx_rate" in cached_payload
-                and has_valid_cf
-            ):
-                return cached_payload
+    if isinstance(updated_at, datetime) and isinstance(cached_payload, dict):
+        cf_block = cached_payload.get("cf_ltm")
+        has_valid_cf = isinstance(cf_block, dict) and cf_block.get("schema_version") == CF_LTM_SCHEMA_VERSION
+        cached_price = float(cached_payload.get("price") or 0.0)
+        cached_info = cached_payload.get("info")
+        has_info = isinstance(cached_info, dict) and len(cached_info) > 0
+        has_sec_fb = isinstance(cached_payload.get("sec_fundamentals"), dict) and len(cached_payload["sec_fundamentals"]) > 0
+        has_shares = float(cached_payload.get("shares_mm") or 0.0) > 0.0
+        has_mcap_info = isinstance(cached_info, dict) and bool(cached_info.get("marketCap"))
+        if (
+            cached_price > 0
+            and (has_info or has_sec_fb)
+            and (has_shares or has_mcap_info)
+            and (now - updated_at) < MARKET_CACHE_TTL
+            and "fx_rate" in cached_payload
+            and has_valid_cf
+        ):
+            return cached_payload
 
     ticker = yf.Ticker(ticker_upper)
     try:
@@ -1197,9 +1224,9 @@ def get_cached_market_snapshot(ticker_symbol: str, db: Session) -> dict[str, Any
         except Exception:
             pass
 
-    if price <= 0.0 and cached_row is not None and isinstance(cached_row.market_data, dict):
-        if float(cached_row.market_data.get("price") or 0.0) > 0.0:
-            return cached_row.market_data
+    if price <= 0.0 and isinstance(cached_payload, dict):
+        if float(cached_payload.get("price") or 0.0) > 0.0:
+            return cached_payload
 
     change = price - prev_close if prev_close > 0 else 0.0
     change_pct = (change / prev_close) * 100 if prev_close > 0 else 0.0
@@ -1315,15 +1342,17 @@ def get_cached_estimates_and_guidance(ticker_symbol: str, db: Session) -> dict[s
     snapshot = get_cached_market_snapshot(ticker_upper, db)
     info: dict[str, Any] = snapshot.get("info", {})
 
-    company_row = db.query(CompanyData).filter(CompanyData.ticker == ticker_upper).first()
-    cik_str = str(company_row.cik) if (company_row is not None and company_row.cik is not None) else None
+    from app.services.company_service import peek_company_meta
+
+    _meta_d = peek_company_meta(ticker_upper, db)
+    cik_str = str(_meta_d.get("cik")) if (isinstance(_meta_d, dict) and _meta_d.get("cik")) else None
     sic_code: str | None = None
     sic_description: str | None = None
-    if company_row is not None and isinstance(company_row.raw_facts, dict):
-        raw_sic = company_row.raw_facts.get("sic")
-        if raw_sic is not None:
+    if isinstance(_meta_d, dict):
+        raw_sic = _meta_d.get("sic")
+        if raw_sic:
             sic_code = str(raw_sic)
-        sic_description = company_row.raw_facts.get("sicDescription")
+        sic_description = _meta_d.get("sic_description") or None
 
     tk = yf.Ticker(ticker_upper)
     try:
@@ -1855,21 +1884,22 @@ def get_company_profile(ticker_symbol: str, db: Session) -> dict:
             except Exception:
                 pass
 
+        from app.services.company_service import peek_company_meta
+
         sec_name = str(sec_fundamentals.get("entity_name") or "").strip()
         sec_sic_desc = str(sec_fundamentals.get("sic_description") or "").strip()
         sec_sic_code = ""
         sec_cik = ""
-        company_row = db.query(CompanyData).filter(CompanyData.ticker == ticker_upper).first()
-        if company_row is not None:
-            if company_row.cik is not None:
-                sec_cik = str(company_row.cik).strip().zfill(10)
-            if isinstance(company_row.raw_facts, dict):
-                if not sec_name:
-                    sec_name = str(company_row.raw_facts.get("entityName") or "").strip()
-                if not sec_sic_desc:
-                    sec_sic_desc = str(company_row.raw_facts.get("sicDescription") or "").strip()
-                if company_row.raw_facts.get("sic") is not None:
-                    sec_sic_code = str(company_row.raw_facts.get("sic")).strip()
+        _meta_e = peek_company_meta(ticker_upper, db)
+        if isinstance(_meta_e, dict):
+            if _meta_e.get("cik"):
+                sec_cik = str(_meta_e["cik"]).strip().zfill(10)
+            if not sec_name:
+                sec_name = str(_meta_e.get("entity_name") or "").strip()
+            if not sec_sic_desc:
+                sec_sic_desc = str(_meta_e.get("sic_description") or "").strip()
+            if _meta_e.get("sic"):
+                sec_sic_code = str(_meta_e["sic"]).strip()
 
         sec_sub_meta: dict[str, Any] = {}
         if (not info or not sec_name) and sec_cik:

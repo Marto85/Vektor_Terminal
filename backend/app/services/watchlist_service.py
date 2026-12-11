@@ -11,7 +11,6 @@ from app.models.database import (
     CompanyMarketCache,
     CompanyEstimatesCache,
     CompanyProfile,
-    CompanyData,
     MacroSeriesCache,
     is_sqlite,
 )
@@ -239,8 +238,9 @@ def _check_recent_sec_filings_for_ticker(
             filings = payload["filings"]
 
     if filings is None:
-        comp_row = db.query(CompanyData).filter(CompanyData.ticker == sym).first()
-        cik = str(getattr(comp_row, "cik", "") or "").strip() if comp_row else ""
+        from app.services.company_service import peek_company_cik
+
+        cik = peek_company_cik(sym, db) or ""
 
         if not cik:
             try:
