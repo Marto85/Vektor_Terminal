@@ -217,6 +217,7 @@ function App() {
   const [searchResults, setSearchResults] = useState([]);
   const [showDropdown, setShowDropdown] = useState(false);
   const mainScrollRef = useRef(null);
+  const searchInputRef = useRef(null);
   const companyReqIdRef = useRef(0);
   const searchReqIdRef = useRef(0);
   const searchDebounceRef = useRef(null);
@@ -351,6 +352,18 @@ function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated, location.pathname, location.search]);
+
+  useEffect(() => {
+    const onShortcut = (e) => {
+      if ((e.ctrlKey || e.metaKey) && String(e.key || "").toLowerCase() === "k") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select?.();
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, []);
 
   const openGlossary = (metricKey, formattedVal = null) => {
     const entry = getGlossaryEntry(metricKey);
@@ -1163,7 +1176,9 @@ function App() {
             <div className="relative w-full">
               <Search className="w-3.5 h-3.5 absolute left-2.5 sm:left-3 top-1/2 transform -translate-y-1/2 text-gray-500" />
               <input
+                ref={searchInputRef}
                 type="text"
+                aria-label="Buscar empresa por ticker o nombre"
                 value={tickerInput}
                 onChange={handleSearchChange}
                 onKeyDown={handleKeyDown}
@@ -1172,18 +1187,19 @@ function App() {
                 }}
                 onBlur={() => setShowDropdown(false)}
                 placeholder="Buscar ticker (Ej: AAPL, MSFT, MELI)..."
-                className="w-full pl-8 sm:pl-9 pr-3 sm:pr-12 py-1.5 sm:py-1 bg-[#323846] border border-gray-600 rounded text-xs text-white placeholder-gray-400 focus:outline-none focus:border-orange-500 focus:bg-[#1f242d]"
+                className="w-full pl-8 sm:pl-9 pr-3 sm:pr-16 py-1.5 sm:py-1 bg-[#323846] border border-gray-600 rounded text-xs text-white placeholder-gray-400 focus:outline-none focus:border-orange-500 focus:bg-[#1f242d]"
               />
-              <div className="hidden sm:block absolute right-2 top-1/2 transform -translate-y-1/2 text-[10px] text-gray-500 bg-[#262b36] px-1 rounded border border-gray-600">
-                Enter
+              <div className="hidden sm:block absolute right-2 top-1/2 transform -translate-y-1/2 text-[10px] text-gray-400 bg-[#262b36] px-1.5 rounded border border-gray-600">
+                Ctrl+K
               </div>
 
               {showDropdown && searchResults.length > 0 && (
                 <div className="absolute top-full left-0 w-full mt-1 bg-[#262b36] border border-gray-600 rounded shadow-lg overflow-hidden z-50">
                   {searchResults.map((res, idx) => (
-                    <div
+                    <button
                       key={idx}
-                      className="px-3 sm:px-4 py-2.5 sm:py-2 hover:bg-[#323846] cursor-pointer flex justify-between items-center border-b border-gray-700/50 last:border-0"
+                      type="button"
+                      className="w-full text-left px-3 sm:px-4 py-2.5 sm:py-2 hover:bg-[#323846] cursor-pointer flex justify-between items-center border-b border-gray-700/50 last:border-0"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => handleSelectTicker(res.ticker)}
                     >
@@ -1198,7 +1214,7 @@ function App() {
                       <span className="text-gray-500 text-[10px] uppercase shrink-0">
                         {res.type}
                       </span>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
