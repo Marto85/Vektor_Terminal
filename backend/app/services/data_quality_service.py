@@ -7,11 +7,12 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.models.database import (
+    AlertRule,
     CompanyData,
     CompanyMarketCache,
+    CompanyProfile,
     GuruPortfolioCache,
     MacroSeriesCache,
-    ScreenerCache,
 )
 
 
@@ -27,7 +28,8 @@ def build_data_quality_summary(db: Session) -> dict[str, Any]:
     mkt_count = db.query(CompanyMarketCache).count()
     guru_rows = db.query(GuruPortfolioCache).all()
     macro_row = db.query(MacroSeriesCache).order_by(MacroSeriesCache.last_updated.desc()).first()
-    screener_count = db.query(ScreenerCache).count()
+    profile_count = db.query(CompanyProfile).count()
+    rules_count = db.query(AlertRule).filter(AlertRule.is_active == True).count()  # noqa: E712
 
     stale_gurus = 0
     for g in guru_rows:
@@ -69,10 +71,10 @@ def build_data_quality_summary(db: Session) -> dict[str, Any]:
                 "status": "ok" if len(guru_rows) > 0 else "empty",
             },
             {
-                "id": "screener",
-                "label": "Universo Screener",
-                "count": screener_count,
-                "status": "ok" if screener_count > 0 else "empty",
+                "id": "profiles_screener",
+                "label": "Perfiles y Universo Screener (Reglas activas: " + str(rules_count) + ")",
+                "count": profile_count,
+                "status": "ok" if profile_count > 0 else "empty",
             },
         ],
     }
