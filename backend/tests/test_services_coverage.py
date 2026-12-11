@@ -284,3 +284,22 @@ def test_safe_excel_cell_prevents_formula_injection():
     assert _safe_excel_cell("+1+1").startswith("'")
     assert _safe_excel_cell("@SUM(A1:A2)").startswith("'")
     assert _safe_excel_cell("Apple Inc.") == "Apple Inc."
+
+
+def test_dcf_mid_year_increases_pv_vs_end_of_year():
+    from app.services.dcf_engine import _evaluate_dcf_price
+
+    base_params = {
+        "shares_mm": 100.0,
+        "revenue_base_mm": 1000.0,
+        "net_debt_mm": 0.0,
+        "current_price": 10.0,
+        "rev_growth_pct": 8.0,
+        "ebit_margin_pct": 20.0,
+        "da_sales_pct": 4.0,
+        "capex_stage1_pct": 5.0,
+        "wacc_pct": 10.0,
+    }
+    eoy = _evaluate_dcf_price({**base_params, "mid_year": False}, include_details=True)
+    mid = _evaluate_dcf_price({**base_params, "mid_year": True}, include_details=True)
+    assert mid["pv_fcf_mm"] > eoy["pv_fcf_mm"]

@@ -957,15 +957,20 @@ def _compute_reverse_dcf(
             if bvps <= 0:
                 return 0.0
             g1 = min(max(roe_decimal * retention, -0.25), 0.25)
-            g_term = min(max(g1, 0.0), 0.045)
+            g_term = min(max(g1, 0.0), 0.042)
             if ke <= g_term:
                 return 0.0
             bv = bvps
             pv_exc = 0.0
-            for yr in range(1, horizon_yrs + 1):
-                pv_exc += (bv * (roe_decimal - ke)) / ((1.0 + ke) ** yr)
-                bv *= 1.0 + g1
             term_roe = ke + (roe_decimal - ke) * 0.5
+            for yr in range(1, horizon_yrs + 1):
+                if horizon_yrs > 5 and yr > 5:
+                    fade_t = (yr - 5) / float(horizon_yrs - 5)
+                    roe_yr = roe_decimal + (term_roe - roe_decimal) * fade_t
+                else:
+                    roe_yr = roe_decimal
+                pv_exc += (bv * (roe_yr - ke)) / ((1.0 + ke) ** yr)
+                bv *= 1.0 + g1
             tv = (bv * (term_roe - ke)) / (ke - g_term)
             return bvps + pv_exc + tv / ((1.0 + ke) ** horizon_yrs)
 
@@ -1622,9 +1627,12 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
         rf_pct = 4.25
 
     crp_pct = _estimate_country_risk_premium_pct(info.get("country"), reporting_currency, ticker_symbol=ticker_upper)
-    beta_val = float(info.get("beta") or 1.0)
+    raw_beta = float(info.get("beta") or 1.0)
+    # Beta ajustada de Blume (0.67 * beta + 0.33 * 1.0) para evitar extremos
+    beta_val = round(0.67 * min(max(raw_beta, 0.35), 2.5) + 0.33, 2)
+    erp_pct = 5.0
     cost_of_equity_pct = round(
-        min(max(rf_pct + beta_val * 5.0 + crp_pct, 8.0 + crp_pct * 0.7), 14.5 + crp_pct),
+        min(max(rf_pct + beta_val * erp_pct + crp_pct, 8.0 + crp_pct * 0.7), 14.5 + crp_pct),
         1,
     )
     latest_y_for_debt = valid_years[-1] if valid_years else None
@@ -1638,14 +1646,36 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
         raw_fb_debt = raw_fb_debt * sec_fx_rate
     total_debt_mm = max(float(raw_fb_debt or debt_from_bs or 0.0), 0.0)
     eff_tax_rate = float(sec_fb.get("effective_tax_rate") or 0.21)
+    # Spread de deuda dinámico según cobertura de intereses
+    credit_spread_pct = 1.5
+    if latest_y_for_debt:
+        ebit_cov = get_m("EBIT", latest_y_for_debt)
+        int_cov_exp = abs(get_m("Gastos por intereses", latest_y_for_debt))
+        if int_cov_exp > 0:
+            cov_ratio = ebit_cov / int_cov_exp
+            if cov_ratio >= 8.0:
+                credit_spread_pct = 1.0
+            elif cov_ratio >= 4.0:
+                credit_spread_pct = 1.5
+            elif cov_ratio >= 2.0:
+                credit_spread_pct = 2.5
+            else:
+                credit_spread_pct = 4.0
     if current_mcap_mm is not None and current_mcap_mm > 0:
         total_cap_mm = current_mcap_mm + total_debt_mm
         w_e = current_mcap_mm / total_cap_mm
         w_d = total_debt_mm / total_cap_mm
-        kd_after_tax = max(rf_pct + 1.5 + crp_pct * 0.6, 4.0) * (1.0 - min(max(eff_tax_rate, 0.0), 0.35))
+        kd_after_tax = max(rf_pct + credit_spread_pct + crp_pct * 0.6, 4.0) * (1.0 - min(max(eff_tax_rate, 0.0), 0.35))
         raw_wacc = w_e * cost_of_equity_pct + w_d * kd_after_tax
     else:
-        raw_wacc = rf_pct + beta_val * 4.5 + crp_pct
+        raw_wacc = rf_pct + beta_val * erp_pct + crp_pct
+    net_claims_mm = 0.0
+    if latest_y_for_debt:
+        net_claims_mm = round(
+            max(get_m("Interés minoritario", latest_y_for_debt), 0.0)
+            + max(get_m("Acciones preferentes", latest_y_for_debt), 0.0),
+            2,
+        )
     wacc_floor = 7.2 + crp_pct * 0.7
     wacc_cap = 12.5 + crp_pct
     suggested_wacc_pct = round(min(max(raw_wacc, wacc_floor), wacc_cap), 1)
@@ -1766,6 +1796,7 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
         "current_price": round(current_price, 2),
         "shares_mm": round(current_shares_mm, 2),
         "net_debt_mm": round(current_net_debt_mm, 2),
+        "net_claims_mm": net_claims_mm,
         "revenue_base_mm": round(rev_base, 2),
         "ebitda_ltm_mm": round(ebitda_ltm, 2),
         "recommended_rev_growth_pct": trajectory["recommended_rev_growth_pct"],
