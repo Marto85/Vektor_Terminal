@@ -1,0 +1,16 @@
+name: Keepalive Health Ping
+
+on:
+  schedule:
+    # Cada 15 minutos en horario de mercado NYSE (13:00-21:00 UTC, Lun-Vie)
+    - cron: "*/15 13-21 * * 1-5"
+  workflow_dispatch:
+
+jobs:
+  ping-health:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Ping Render /health endpoint
+        run: |
+          curl -fsS --max-time 30 https://vektor-terminal.onrender.com/health || echo "Warming up..."

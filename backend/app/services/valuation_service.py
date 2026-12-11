@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from statistics import mean, median
 from typing import Any
 import pandas as pd
@@ -1980,6 +1980,12 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
         },
         "dcf_inputs": dcf_inputs_payload,
         "financial_sector_inputs": financial_inputs_payload,
+        "provenance": {
+            "financials": "SEC EDGAR XBRL / Yahoo Finance",
+            "market": "Yahoo Finance",
+            "model_version": "Vektor DCF v2",
+            "as_of": datetime.now(timezone.utc).isoformat(),
+        },
     }
 
 

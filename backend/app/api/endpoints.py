@@ -1253,6 +1253,29 @@ def get_guru_portfolio_endpoint(
         return get_guru_portfolio(clean_cik, db, force_refresh=refresh)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
-    except Exception as e:
+    except Exception:
         logger.exception("Error obteniendo cartera 13F del fondo")
         raise HTTPException(status_code=500, detail="Error obteniendo cartera 13F del fondo.")
+
+
+@router.post("/internal/warmup")
+def post_internal_warmup(
+    _admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+):
+    """Pre-calienta cachés pesados (Macro Lab y top 3 gurús) bajo demanda."""
+    from app.services.gurus_service import get_guru_portfolio
+
+    warmed: list[str] = []
+    try:
+        build_macro_lab_payload(db)
+        warmed.append("macro_lab")
+    except Exception:
+        logger.exception("Error pre-calentando Macro Lab")
+    for cik in ("0001067983", "0002026053", "0001061768"):
+        try:
+            get_guru_portfolio(cik, db, force_refresh=False)
+            warmed.append(f"guru:{cik}")
+        except Exception:
+            logger.exception("Error pre-calentando gurú %s", cik)
+    return {"status": "ok", "warmed": warmed}

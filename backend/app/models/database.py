@@ -1,10 +1,11 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Optional
 from sqlalchemy import (
     create_engine,
     Column,
     Integer,
     Float,
+    Numeric,
     Boolean,
     String,
     JSON,
@@ -28,6 +29,10 @@ engine_kwargs = (
 engine = create_engine(DATABASE_URL, **engine_kwargs)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class User(Base):
@@ -225,12 +230,12 @@ class PortfolioTransaction(Base):
     )  # BUY | SELL | DIVIDEND | DEPOSIT | WITHDRAWAL
     ticker: Mapped[Optional[str]] = mapped_column(String(24), nullable=True, index=True)
     tx_date: Mapped[str] = mapped_column(String(10), nullable=False)  # YYYY-MM-DD
-    quantity: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
-    unit_price: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
-    commission: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    quantity: Mapped[float] = mapped_column(Numeric(20, 8, asdecimal=False), nullable=False, default=0.0)
+    unit_price: Mapped[float] = mapped_column(Numeric(20, 8, asdecimal=False), nullable=False, default=0.0)
+    commission: Mapped[float] = mapped_column(Numeric(20, 8, asdecimal=False), nullable=False, default=0.0)
     currency: Mapped[str] = mapped_column(String(10), nullable=False, default="USD")
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now, nullable=False)
 
 
 class GuruPortfolioCache(Base):
