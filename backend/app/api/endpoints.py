@@ -1251,7 +1251,9 @@ def get_guru_portfolio_endpoint(
     if not clean_cik:
         raise HTTPException(status_code=400, detail="CIK inválido.")
     try:
-        return get_guru_portfolio(clean_cik, db, force_refresh=refresh, report_date=quarter)
+        if quarter:
+            return get_guru_portfolio(clean_cik, db, force_refresh=refresh, report_date=quarter)
+        return get_guru_portfolio(clean_cik, db, force_refresh=refresh)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception:

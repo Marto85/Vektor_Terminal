@@ -171,7 +171,7 @@ def test_etapa3_gurus_endpoints_with_auth(api_client, monkeypatch):
         "holdings": [{"cusip": "594918104", "ticker": "MSFT", "issuer_name": "MICROSOFT CORP", "weight_pct": 100.0, "action": "new"}],
         "exits": [],
     }
-    monkeypatch.setattr("app.services.gurus_service.get_guru_portfolio", lambda cik, db, force_refresh=False: fake_portfolio)
+    monkeypatch.setattr("app.services.gurus_service.get_guru_portfolio", lambda cik, db, force_refresh=False, report_date=None: fake_portfolio)
 
     r_port = api_client.get("/api/v1/gurus/0001336528/portfolio", headers=headers)
     assert r_port.status_code == 200
