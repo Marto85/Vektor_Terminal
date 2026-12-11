@@ -50,8 +50,6 @@ def test_scenarios_and_saved_screener_filters(api_client):
 
 
 def test_portfolio_fixed_income_bond_enrichment(api_client, db_session):
-    from app.services.portfolio_service import calculate_portfolio_holdings
-
     login = api_client.post(
         "/api/v1/auth/login",
         json={"email": VEKTOR_ADMIN_EMAIL, "password": VEKTOR_ADMIN_PASSWORD},
@@ -89,8 +87,9 @@ def test_portfolio_fixed_income_bond_enrichment(api_client, db_session):
     )
     db_session.commit()
 
-    res = calculate_portfolio_holdings(db_session, pid)
-    h = res["holdings"][0]
+    res = api_client.get(f"/api/v1/portfolios/{pid}", headers=headers)
+    assert res.status_code == 200
+    h = res.json()["holdings"][0]
     assert h["ticker"] == "GD30"
     assert h["asset_class"] == "fixed_income"
     assert h["ytm_pct"] is not None
