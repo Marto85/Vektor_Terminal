@@ -27,7 +27,7 @@ _USER_RATE_LOCK = threading.Lock()
 _USER_RATE_BUCKETS: dict[str, list[float]] = defaultdict(list)
 
 
-def _enforce_user_rate_limit(bucket: str, user: User, max_calls: int = 60, window_seconds: int = 60) -> None:
+def _enforce_user_rate_limit(bucket: str, user: Any, max_calls: int = 60, window_seconds: int = 60) -> None:
     key = f"{bucket}:u:{getattr(user, 'id', 'anon')}"
     now = time.monotonic()
     cutoff = now - window_seconds
