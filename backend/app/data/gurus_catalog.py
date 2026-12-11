@@ -55,7 +55,7 @@ GURUS_CATALOG: list[GuruEntry] = [
     # VALOR — Deep value, margin of safety, contrarian bets
     # =========================================================================
     {"cik": "0001061768", "fund_name": "The Baupost Group, L.L.C.", "manager_name": "Seth Klarman", "category": "value"},
-    {"cik": "0001079114", "fund_name": "Greenlight Capital, Inc.", "manager_name": "David Einhorn", "category": "value"},
+    {"cik": "0001079114", "fund_name": "Greenlight Capital, Inc.", "manager_name": "David Einhorn", "category": "value", "historical_only": True},
     {"cik": "0001549575", "fund_name": "Dalal Street, LLC (Pabrai Funds)", "manager_name": "Mohnish Pabrai", "category": "value"},
     {"cik": "0001709323", "fund_name": "Himalaya Capital, L.L.C.", "manager_name": "Li Lu", "category": "value"},
     {"cik": "0001510387", "fund_name": "Gotham Asset Management, LLC", "manager_name": "Joel Greenblatt", "category": "value"},
@@ -63,8 +63,8 @@ GURUS_CATALOG: list[GuruEntry] = [
     {"cik": "0000905567", "fund_name": "Yacktman Asset Management LP", "manager_name": "Stephen Yacktman", "category": "value"},
     {"cik": "0000807985", "fund_name": "Southeastern Asset Management (Longleaf)", "manager_name": "Mason Hawkins", "category": "value"},
     {"cik": "0001027796", "fund_name": "Pzena Investment Management, LLC", "manager_name": "Richard Pzena", "category": "value"},
-    {"cik": "0001649339", "fund_name": "Scion Asset Management, LLC", "manager_name": "Michael Burry", "category": "value"},
-    {"cik": "0000949509", "fund_name": "Oaktree Capital Management, L.P.", "manager_name": "Howard Marks", "category": "value"},
+    {"cik": "0001649339", "fund_name": "Scion Asset Management, LLC", "manager_name": "Michael Burry", "category": "value", "historical_only": True},
+    {"cik": "0000949509", "fund_name": "Oaktree Capital Management, L.P.", "manager_name": "Howard Marks", "category": "value", "historical_only": True},
     {"cik": "0000915191", "fund_name": "Fairfax Financial Holdings Ltd.", "manager_name": "Prem Watsa", "category": "value"},
     {"cik": "0000813917", "fund_name": "Harris Associates L.P. (Oakmark)", "manager_name": "Bill Nygren", "category": "value"},
     {"cik": "0001056831", "fund_name": "Fairholme Capital Management LLC", "manager_name": "Bruce Berkowitz", "category": "value"},
@@ -80,7 +80,7 @@ GURUS_CATALOG: list[GuruEntry] = [
     {"cik": "0001387322", "fund_name": "Whale Rock Capital Management LLC", "manager_name": "Alex Sacerdote", "category": "aggressive_growth"},
     {"cik": "0001602189", "fund_name": "Dragoneer Investment Group, LLC", "manager_name": "Marc Stad", "category": "aggressive_growth"},
     {"cik": "0001578684", "fund_name": "Abdiel Capital Advisors, LP", "manager_name": "Colin Moran", "category": "aggressive_growth"},
-    {"cik": "0001340807", "fund_name": "Bares Capital Management, Inc.", "manager_name": "Brian Bares", "category": "aggressive_growth"},
+    {"cik": "0001340807", "fund_name": "Bares Capital Management, Inc.", "manager_name": "Brian Bares", "category": "aggressive_growth", "historical_only": True},
     {"cik": "0001537530", "fund_name": "SCGE Management, L.P. (Sequoia Heritage)", "manager_name": "Keith Canton", "category": "aggressive_growth"},
     {"cik": "0001766908", "fund_name": "ShawSpring Partners, LLC", "manager_name": "Dennis Hong", "category": "aggressive_growth"},
     {"cik": "0001777813", "fund_name": "Atreides Management, LP", "manager_name": "Gavin Baker", "category": "aggressive_growth"},

@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.core.yf_client import SEC_HEADERS
 from app.data.gurus_catalog import GURU_CATEGORIES, GURUS_BY_CIK, GURUS_CATALOG
-from app.models.database import CusipTickerMap, GuruPortfolioCache, is_sqlite
+from app.models.database import CompanyMarketCache, CusipTickerMap, GuruPortfolioCache, is_sqlite
 
 GURU_CHECK_TTL = timedelta(hours=24)
 US_FIGI_EXCH = {"US", "UN", "UW", "UQ", "UA", "UP", "UR", "UF", "UC", "UV"}
@@ -123,8 +123,8 @@ def list_gurus_directory(q: str = "", include_sec_search: bool = False) -> dict[
     }
 
 
-def _extract_latest_two_13f_filings(submissions: dict[str, Any]) -> tuple[dict[str, str] | None, dict[str, str] | None]:
-    """Extrae la presentación 13F-HR más reciente y la del trimestre inmediatamente anterior."""
+def _extract_all_13f_filings(submissions: dict[str, Any], max_quarters: int = 8) -> list[dict[str, str]]:
+    """Extrae las presentaciones 13F-HR ordenadas de la más reciente a la más antigua."""
     recent = (submissions.get("filings") or {}).get("recent") or {}
     forms = recent.get("form") or []
     accs = recent.get("accessionNumber") or []
@@ -154,9 +154,15 @@ def _extract_latest_two_13f_filings(submissions: dict[str, Any]) -> tuple[dict[s
         ):
             by_report_date[r_str] = cand
 
-    sorted_dates = sorted(by_report_date.keys(), reverse=True)
-    latest = by_report_date[sorted_dates[0]] if len(sorted_dates) >= 1 else None
-    previous = by_report_date[sorted_dates[1]] if len(sorted_dates) >= 2 else None
+    sorted_dates = sorted(by_report_date.keys(), reverse=True)[:max_quarters]
+    return [by_report_date[d] for d in sorted_dates]
+
+
+def _extract_latest_two_13f_filings(submissions: dict[str, Any]) -> tuple[dict[str, str] | None, dict[str, str] | None]:
+    """Extrae la presentación 13F-HR más reciente y la del trimestre inmediatamente anterior."""
+    ordered = _extract_all_13f_filings(submissions, max_quarters=2)
+    latest = ordered[0] if len(ordered) >= 1 else None
+    previous = ordered[1] if len(ordered) >= 2 else None
     return latest, previous
 
 
@@ -577,17 +583,67 @@ def compute_qoq_holdings(
     }
 
 
-def get_guru_portfolio(cik: str, db: Session, force_refresh: bool = False) -> dict[str, Any]:
+def _enrich_shares_out_pct(holdings: list[dict[str, Any]], db: Session) -> None:
+    """Agrega % de acciones en circulación usando CompanyMarketCache local (sin llamadas externas extra)."""
+    tickers = list({str(h.get("ticker") or "").upper() for h in holdings if h.get("ticker") and not h.get("put_call")})
+    if not tickers:
+        return
+    try:
+        rows = db.query(CompanyMarketCache).filter(CompanyMarketCache.ticker.in_(tickers)).all()
+    except Exception:
+        return
+    shares_by_ticker: dict[str, float] = {}
+    for row in rows:
+        md = row.market_data if isinstance(row.market_data, dict) else {}
+        sh_mm = md.get("shares_mm")
+        if sh_mm and float(sh_mm) > 0:
+            shares_by_ticker[str(row.ticker).upper()] = float(sh_mm) * 1_000_000.0
+    for h in holdings:
+        tk = str(h.get("ticker") or "").upper()
+        tot_sh = shares_by_ticker.get(tk)
+        if tot_sh and tot_sh > 0 and h.get("shares") and not h.get("put_call"):
+            h["shares_out_pct"] = round((float(h["shares"]) / tot_sh) * 100.0, 2)
+
+
+def _auto_heal_cached_payload(payload: dict[str, Any], db: Session) -> bool:
+    """Resuelve CUSIPs sin ticker en el top 25 de un caché antiguo (ej. G*/H* antes del fallback Yahoo)."""
+    holdings = payload.get("holdings") or []
+    unresolved = [h for h in holdings[:25] if not h.get("ticker") and h.get("cusip")]
+    if not unresolved:
+        return False
+    cusips = [h["cusip"] for h in unresolved]
+    issuer_names = {h["cusip"]: h["issuer_name"] for h in unresolved if h.get("issuer_name")}
+    cmap = resolve_cusips_to_tickers(cusips, db, max_openfigi=len(cusips), issuer_names=issuer_names)
+    changed = False
+    for h in holdings + (payload.get("exits") or []):
+        info = cmap.get(h.get("cusip") or "")
+        if info and info.get("ticker") and h.get("ticker") != info["ticker"]:
+            h["ticker"] = info["ticker"]
+            changed = True
+    return changed
+
+
+def get_guru_portfolio(
+    cik: str,
+    db: Session,
+    force_refresh: bool = False,
+    report_date: str | None = None,
+) -> dict[str, Any]:
     """
-    Obtiene la cartera 13F-HR más reciente y su comparativa QoQ para un CIK.
+    Obtiene la cartera 13F-HR más reciente (o de un trimestre histórico específico) y su comparativa QoQ.
     Usa caché en DB con chequeo inteligente de nuevo `accessionNumber` cada 24h y fallback stale-while-error.
     """
     cik_padded = str(cik).strip().zfill(10)
     catalog_meta = GURUS_BY_CIK.get(cik_padded)
     now = datetime.utcnow()
+    req_quarter = (report_date or "").strip()[:10] or None
 
     cached = db.query(GuruPortfolioCache).filter(GuruPortfolioCache.cik == cik_padded).first()
-    if cached is not None and isinstance(cached.payload, dict):
+    if (
+        not req_quarter
+        and cached is not None
+        and isinstance(cached.payload, dict)
+    ):
         ttl = GURU_CHECK_TTL
         if cached.report_date:
             try:
@@ -597,11 +653,21 @@ def get_guru_portfolio(cik: str, db: Session, force_refresh: bool = False) -> di
             except ValueError:
                 pass
         if not force_refresh and cached.last_checked and (now - cached.last_checked) < ttl:
-            return cached.payload
+            payload_out = dict(cached.payload)
+            if _auto_heal_cached_payload(payload_out, db):
+                _enrich_shares_out_pct(payload_out.get("holdings") or [], db)
+                try:
+                    cached.payload = payload_out
+                    db.commit()
+                except Exception:
+                    db.rollback()
+            return payload_out
 
     try:
         submissions = _sec_get_json(f"https://data.sec.gov/submissions/CIK{cik_padded}.json", timeout=12)
-        latest_f, prev_f = _extract_latest_two_13f_filings(submissions)
+        all_filings = _extract_all_13f_filings(submissions, max_quarters=8)
+        latest_f = all_filings[0] if len(all_filings) >= 1 else None
+        prev_f = all_filings[1] if len(all_filings) >= 2 else None
         effective_cik = cik_padded
 
         redirect_cik = _extract_13f_nt_redirect_cik(
@@ -609,20 +675,38 @@ def get_guru_portfolio(cik: str, db: Session, force_refresh: bool = False) -> di
         )
         if redirect_cik and redirect_cik != cik_padded:
             redir_sub = _sec_get_json(f"https://data.sec.gov/submissions/CIK{redirect_cik}.json", timeout=12)
-            r_latest, r_prev = _extract_latest_two_13f_filings(redir_sub)
+            r_all = _extract_all_13f_filings(redir_sub, max_quarters=8)
+            r_latest = r_all[0] if len(r_all) >= 1 else None
             if r_latest and (not latest_f or r_latest["report_date"] > latest_f["report_date"]):
-                latest_f, prev_f = r_latest, r_prev
+                all_filings = r_all
+                latest_f = r_all[0]
+                prev_f = r_all[1] if len(r_all) >= 2 else None
                 effective_cik = redirect_cik
 
         if not latest_f:
             raise ValueError(f"El CIK {cik_padded} no registra formularios 13F-HR recientes en SEC EDGAR.")
 
+        available_quarters = [
+            {"report_date": f["report_date"], "filing_date": f["filing_date"], "form": f["form"]}
+            for f in all_filings
+        ]
+
+        is_historical_req = bool(req_quarter and req_quarter != latest_f["report_date"])
+        if is_historical_req:
+            idx = next((i for i, f in enumerate(all_filings) if f["report_date"] == req_quarter), None)
+            if idx is None:
+                raise ValueError(f"No se encontró presentación 13F-HR para el período {req_quarter}.")
+            latest_f = all_filings[idx]
+            prev_f = all_filings[idx + 1] if (idx + 1) < len(all_filings) else None
+
         # Si el último accessionNumber no cambió respecto al caché, solo renovamos last_checked
         if (
-            not force_refresh
+            not is_historical_req
+            and not force_refresh
             and cached is not None
             and isinstance(cached.payload, dict)
             and cached.latest_accession == latest_f["accession"]
+            and cached.payload.get("available_quarters")
         ):
             cached.last_checked = now
             db.commit()
@@ -647,6 +731,7 @@ def get_guru_portfolio(cik: str, db: Session, force_refresh: bool = False) -> di
         cusip_map = resolve_cusips_to_tickers(top_cusips, db, issuer_names=issuer_names)
 
         computed = compute_qoq_holdings(latest_rows, prev_rows, cusip_map=cusip_map)
+        _enrich_shares_out_pct(computed.get("holdings") or [], db)
         sec_entity_name = str(submissions.get("name") or "").strip()
 
         payload: dict[str, Any] = {
@@ -657,39 +742,41 @@ def get_guru_portfolio(cik: str, db: Session, force_refresh: bool = False) -> di
             "sec_entity_name": sec_entity_name,
             "latest_filing": latest_f,
             "previous_filing": prev_f,
+            "available_quarters": available_quarters,
             "stale": False,
             "last_checked": now.isoformat() + "Z",
             **computed,
         }
 
-        try:
-            insert_fn = sqlite_insert if is_sqlite else pg_insert
-            stmt = insert_fn(GuruPortfolioCache).values(
-                cik=cik_padded,
-                fund_name=payload["fund_name"],
-                latest_accession=latest_f["accession"],
-                report_date=latest_f["report_date"],
-                prev_report_date=prev_f["report_date"] if prev_f else None,
-                payload=payload,
-                last_checked=now,
-                last_updated=now,
-            )
-            stmt = stmt.on_conflict_do_update(
-                index_elements=["cik"],
-                set_={
-                    "fund_name": payload["fund_name"],
-                    "latest_accession": latest_f["accession"],
-                    "report_date": latest_f["report_date"],
-                    "prev_report_date": prev_f["report_date"] if prev_f else None,
-                    "payload": payload,
-                    "last_checked": now,
-                    "last_updated": now,
-                },
-            )
-            db.execute(stmt)
-            db.commit()
-        except Exception:
-            db.rollback()
+        if not is_historical_req:
+            try:
+                insert_fn = sqlite_insert if is_sqlite else pg_insert
+                stmt = insert_fn(GuruPortfolioCache).values(
+                    cik=cik_padded,
+                    fund_name=payload["fund_name"],
+                    latest_accession=latest_f["accession"],
+                    report_date=latest_f["report_date"],
+                    prev_report_date=prev_f["report_date"] if prev_f else None,
+                    payload=payload,
+                    last_checked=now,
+                    last_updated=now,
+                )
+                stmt = stmt.on_conflict_do_update(
+                    index_elements=["cik"],
+                    set_={
+                        "fund_name": payload["fund_name"],
+                        "latest_accession": latest_f["accession"],
+                        "report_date": latest_f["report_date"],
+                        "prev_report_date": prev_f["report_date"] if prev_f else None,
+                        "payload": payload,
+                        "last_checked": now,
+                        "last_updated": now,
+                    },
+                )
+                db.execute(stmt)
+                db.commit()
+            except Exception:
+                db.rollback()
 
         return payload
 

@@ -1242,6 +1242,7 @@ def list_gurus_endpoint(q: str = "", include_sec: bool = False):
 def get_guru_portfolio_endpoint(
     cik: str,
     refresh: bool = False,
+    quarter: str | None = Query(None, max_length=16),
     db: Session = Depends(get_db),
 ):
     from app.services.gurus_service import get_guru_portfolio
@@ -1250,7 +1251,7 @@ def get_guru_portfolio_endpoint(
     if not clean_cik:
         raise HTTPException(status_code=400, detail="CIK inválido.")
     try:
-        return get_guru_portfolio(clean_cik, db, force_refresh=refresh)
+        return get_guru_portfolio(clean_cik, db, force_refresh=refresh, report_date=quarter)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception:

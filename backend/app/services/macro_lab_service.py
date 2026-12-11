@@ -272,15 +272,18 @@ def _fetch_single_etf_valuation(item: dict[str, Any]) -> dict[str, Any] | None:
         pe_f = info.get("forwardPE")
         div_rate = info.get("dividendRate")
         trailing_dy = info.get("trailingAnnualDividendYield")
+        etf_yield = info.get("yield")
         div_y = info.get("dividendYield")
 
         dy_val: float | None = None
-        if div_rate is not None and price and float(price) > 0:
-            dy_val = round((float(div_rate) / float(price)) * 100.0, 2)
-        elif trailing_dy is not None:
-            dy_val = round(float(trailing_dy) * 100.0, 2)
-        elif div_y is not None:
+        if div_y is not None and float(div_y) > 0:
             dy_val = round(float(div_y), 2)
+        elif etf_yield is not None and float(etf_yield) > 0:
+            dy_val = round(float(etf_yield) * 100.0, 2)
+        elif div_rate is not None and price and float(price) > 0:
+            dy_val = round((float(div_rate) / float(price)) * 100.0, 2)
+        elif trailing_dy is not None and float(trailing_dy) > 0:
+            dy_val = round(float(trailing_dy) * 100.0, 2)
 
         pe_t_val = round(float(pe_t), 2) if pe_t and float(pe_t) >= 2.0 else None
         pe_f_val = round(float(pe_f), 2) if pe_f and float(pe_f) >= 2.0 else None
@@ -315,7 +318,9 @@ def _update_daily_index_pe_snapshots(db: Session) -> dict[str, Any]:
 
     missing_items = [
         item for item in INDEX_ETFS
-        if item["code"] not in existing_by_code or existing_by_code[item["code"]].pe_trailing is None
+        if item["code"] not in existing_by_code
+        or existing_by_code[item["code"]].pe_trailing is None
+        or existing_by_code[item["code"]].dividend_yield_pct is None
     ]
     if missing_items:
         with ThreadPoolExecutor(max_workers=6) as pool:

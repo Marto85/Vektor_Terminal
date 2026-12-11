@@ -46,15 +46,20 @@ export default function GuruDetailView({ cik, onBack, onSelectTicker }) {
   const [error, setError] = useState(null);
   const [actionFilter, setActionFilter] = useState("all"); // all | new | add | trim | hold | exit
   const [searchTerm, setSearchTerm] = useState("");
+  const [selectedQuarter, setSelectedQuarter] = useState("");
 
-  const fetchPortfolio = async (force = false) => {
+  const fetchPortfolio = async (force = false, quarter = selectedQuarter) => {
     if (!cik) return;
     if (force) setRefreshing(true);
     else setLoading(true);
     setError(null);
     try {
+      const qs = new URLSearchParams();
+      if (force) qs.set("refresh", "true");
+      if (quarter) qs.set("quarter", quarter);
+      const qStr = qs.toString();
       const res = await apiClient.get(
-        `/gurus/${encodeURIComponent(cik)}/portfolio${force ? "?refresh=true" : ""}`
+        `/gurus/${encodeURIComponent(cik)}/portfolio${qStr ? `?${qStr}` : ""}`
       );
       setData(res.data);
     } catch (err) {
@@ -74,6 +79,7 @@ export default function GuruDetailView({ cik, onBack, onSelectTicker }) {
         if (cancelled) return;
         setActionFilter("all");
         setSearchTerm("");
+        setSelectedQuarter(res.data?.latest_filing?.report_date || "");
         setError(null);
         setData(res.data);
       } catch (err) {
@@ -178,15 +184,35 @@ export default function GuruDetailView({ cik, onBack, onSelectTicker }) {
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => fetchPortfolio(true)}
-          disabled={refreshing}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-300 bg-gray-50 hover:bg-gray-100 text-xs font-semibold text-gray-700 cursor-pointer disabled:opacity-60"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin text-orange-500" : ""}`} />
-          {refreshing ? "Verificando SEC..." : "Verificar última presentación SEC"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {Array.isArray(data.available_quarters) && data.available_quarters.length > 1 && (
+            <select
+              aria-label="Seleccionar trimestre 13F"
+              value={selectedQuarter || latest.report_date || ""}
+              onChange={(e) => {
+                const q = e.target.value;
+                setSelectedQuarter(q);
+                fetchPortfolio(false, q);
+              }}
+              className="px-2.5 py-2 rounded-lg border border-gray-300 bg-white text-xs font-semibold text-gray-700 focus:outline-none focus:border-orange-500 cursor-pointer"
+            >
+              {data.available_quarters.map((q) => (
+                <option key={q.report_date} value={q.report_date}>
+                  Trimestre {q.report_date} ({q.form})
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            onClick={() => fetchPortfolio(true)}
+            disabled={refreshing}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-300 bg-gray-50 hover:bg-gray-100 text-xs font-semibold text-gray-700 cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin text-orange-500" : ""}`} />
+            {refreshing ? "Verificando SEC..." : "Verificar última presentación SEC"}
+          </button>
+        </div>
       </div>
 
       {/* TARJETAS RESUMEN */}
@@ -301,6 +327,7 @@ export default function GuruDetailView({ cik, onBack, onSelectTicker }) {
                 <th className="py-2.5 px-3 text-right">Peso</th>
                 <th className="py-2.5 px-3 text-right">Valor</th>
                 <th className="py-2.5 px-3 text-right">Precio Impl. 13F</th>
+                <th className="py-2.5 px-3 text-right">% Empresa</th>
                 <th className="py-2.5 px-3 text-right">Acciones</th>
                 <th className="py-2.5 px-3 text-right">Cambio QoQ</th>
                 <th className="py-2.5 px-3">Movimiento</th>
@@ -309,7 +336,7 @@ export default function GuruDetailView({ cik, onBack, onSelectTicker }) {
             <tbody className="divide-y divide-gray-100">
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-gray-500">
+                  <td colSpan={9} className="py-10 text-center text-gray-500">
                     No hay posiciones que coincidan con el filtro seleccionado.
                   </td>
                 </tr>
@@ -361,6 +388,9 @@ export default function GuruDetailView({ cik, onBack, onSelectTicker }) {
                         {r.action !== "exit" && r.shares > 0 && r.value_usd > 0
                           ? `US$ ${(r.value_usd / r.shares).toFixed(2)}`
                           : "-"}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums text-gray-600">
+                        {r.shares_out_pct != null ? `${Number(r.shares_out_pct).toFixed(2)}%` : "-"}
                       </td>
                       <td className="py-2.5 px-3 text-right tabular-nums text-gray-700">
                         {r.action === "exit"
