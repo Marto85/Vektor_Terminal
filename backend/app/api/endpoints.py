@@ -91,6 +91,7 @@ from app.services.ownership_service import build_ownership_and_insiders_report
 from app.services.export_service import build_company_workbook_bytes, build_company_pdf_bytes
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
+public_router = APIRouter(tags=["Público"])
 
 
 class WatchlistNamePayload(BaseModel):
@@ -1605,7 +1606,7 @@ def create_share_link(
     }
 
 
-@router.get("/public/share/{token}")
+@public_router.get("/public/share/{token}")
 def read_public_share_link(token: str, db: Session = Depends(get_db)):
     """Endpoint público de solo lectura para enlaces compartidos (sin datos personales)."""
     from app.models.database import ShareLink

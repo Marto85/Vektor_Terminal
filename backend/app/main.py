@@ -6,7 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
-from app.api.endpoints import router
+from app.api.endpoints import public_router, router
 from app.api.auth_routes import auth_router
 from app.api.portfolio_routes import portfolio_router
 from app.core.config import ALLOWED_ORIGINS, VEKTOR_ENV
@@ -69,6 +69,7 @@ async def add_request_id_header(request: Request, call_next):
 
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(portfolio_router, prefix="/api/v1")
+app.include_router(public_router, prefix="/api/v1")
 app.include_router(router, prefix="/api/v1")
 
 
