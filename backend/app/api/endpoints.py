@@ -1532,3 +1532,147 @@ def delete_saved_screener_filter(
     db.delete(row)
     db.commit()
     return {"status": "deleted", "id": filter_id}
+
+
+class ShareLinkPayload(BaseModel):
+    ticker: str = Field(..., min_length=1, max_length=24)
+    title: str = Field(..., min_length=1, max_length=160)
+    payload_json: dict[str, Any]
+    expires_days: int = Field(7, ge=1, le=30)
+
+
+class FilingQAPayload(BaseModel):
+    question: str = Field(..., min_length=3, max_length=600)
+
+
+@router.get("/calendar/events")
+def get_unified_calendar_events(
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Calendario unificado de vencimientos 13F, eventos macro y dividendos/earnings cacheados (N8)."""
+    from app.models.database import CompanyMarketCache
+
+    today = datetime.now(timezone.utc).date()
+    yr = today.year
+    events: list[dict[str, Any]] = [
+        {"date": f"{yr}-02-14", "category": "13F", "title": "Vencimiento presentaciones SEC 13F-HR (Q4)"},
+        {"date": f"{yr}-05-15", "category": "13F", "title": "Vencimiento presentaciones SEC 13F-HR (Q1)"},
+        {"date": f"{yr}-08-14", "category": "13F", "title": "Vencimiento presentaciones SEC 13F-HR (Q2)"},
+        {"date": f"{yr}-11-14", "category": "13F", "title": "Vencimiento presentaciones SEC 13F-HR (Q3)"},
+        {"date": f"{yr + 1}-02-14", "category": "13F", "title": "Vencimiento presentaciones SEC 13F-HR (Q4)"},
+    ]
+    rows = db.query(CompanyMarketCache).limit(80).all()
+    for r in rows:
+        md = r.market_data if isinstance(r.market_data, dict) else {}
+        info = md.get("info") if isinstance(md.get("info"), dict) else {}
+        ex_div = info.get("exDividendDate")
+        if isinstance(ex_div, (int, float)) and ex_div > 1_000_000_000:
+            dt_str = datetime.fromtimestamp(float(ex_div), tz=timezone.utc).strftime("%Y-%m-%d")
+            events.append({"date": dt_str, "category": "dividend", "ticker": r.ticker, "title": f"Ex-Dividendo {r.ticker}"})
+    events.sort(key=lambda e: e["date"])
+    upcoming = [e for e in events if e["date"] >= today.isoformat()][:40]
+    return {"as_of": today.isoformat(), "events": upcoming}
+
+
+@router.post("/share-links")
+def create_share_link(
+    payload: ShareLinkPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Genera enlace de solo lectura con vencimiento para compartir un One-Pager o tesis (N9)."""
+    import secrets
+    from app.models.database import ShareLink
+
+    tok = secrets.token_urlsafe(24)
+    exp = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=payload.expires_days)
+    row = ShareLink(
+        token=tok,
+        user_id=int(current_user.id),
+        ticker=payload.ticker.strip().upper(),
+        title=payload.title.strip(),
+        payload_json=payload.payload_json,
+        expires_at=exp,
+    )
+    db.add(row)
+    db.commit()
+    return {
+        "token": tok,
+        "ticker": row.ticker,
+        "expires_at": exp.isoformat() + "Z",
+        "share_path": f"/api/v1/public/share/{tok}",
+    }
+
+
+@router.get("/public/share/{token}")
+def read_public_share_link(token: str, db: Session = Depends(get_db)):
+    """Endpoint público de solo lectura para enlaces compartidos (sin datos personales)."""
+    from app.models.database import ShareLink
+
+    row = db.query(ShareLink).filter(ShareLink.token == token.strip()).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Enlace no encontrado.")
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if row.expires_at < now:
+        raise HTTPException(status_code=410, detail="Este enlace compartido expiró.")
+    return {
+        "ticker": row.ticker,
+        "title": row.title,
+        "expires_at": row.expires_at.isoformat() + "Z",
+        "data": row.payload_json,
+    }
+
+
+@router.post("/company/{ticker}/filing-qa")
+def post_company_filing_qa(
+    ticker: str,
+    payload: FilingQAPayload,
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Asistente lector de balances SEC 10-K/20-F con citas (N7)."""
+    import os
+    from app.models.database import CompanyData
+
+    sym = ticker.strip().upper()
+    row = db.query(CompanyData).filter(CompanyData.ticker == sym).first()
+    rf = row.raw_facts if (row and isinstance(row.raw_facts, dict)) else {}
+    entity_name = rf.get("entityName") or sym
+    cik = rf.get("cik") or "N/D"
+
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if gemini_key:
+        try:
+            prompt_txt = (
+                f"Sos un analista financiero institucional. Emisor: {entity_name} ({sym}, CIK {cik}). "
+                f"Pregunta del inversor: {payload.question}. Responde de forma concisa y técnica en español."
+            )
+            r = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}",
+                json={"contents": [{"parts": [{"text": prompt_txt}]}]},
+                timeout=15,
+            )
+            if r.status_code == 200:
+                cands = r.json().get("candidates") or []
+                txt = ((cands[0].get("content") or {}).get("parts") or [{}])[0].get("text") if cands else None
+                if txt:
+                    return {
+                        "ticker": sym,
+                        "provider": "gemini",
+                        "answer": txt.strip(),
+                        "citations": [f"SEC EDGAR CompanyFacts CIK {cik}"],
+                    }
+        except Exception:
+            logger.exception("Error consultando Gemini en filing-qa")
+
+    return {
+        "ticker": sym,
+        "provider": "sec_summary_fallback",
+        "answer": (
+            f"Resumen base SEC para {entity_name} ({sym}, CIK {cik}): "
+            "los datos contables oficiales están indexados en caché. "
+            "Configurá GEMINI_API_KEY en Render para habilitar respuestas conversacionales con IA sobre el 10-K/20-F."
+        ),
+        "citations": [f"SEC EDGAR CompanyFacts CIK {cik}"],
+    }

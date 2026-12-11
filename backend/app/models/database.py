@@ -397,6 +397,19 @@ class SavedScreenerFilter(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now, nullable=False)
 
 
+class ShareLink(Base):
+    __tablename__ = "share_links"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    token: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    ticker: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    payload_json: Mapped[Any] = mapped_column(JSON, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now, nullable=False)
+
+
 def run_schema_migrations() -> None:
     """Agrega columnas nuevas a tablas existentes de forma idempotente (SQLite/PostgreSQL)."""
     inspector = inspect(engine)
