@@ -22,3 +22,6 @@ __pycache__/
 
 # Salidas de auditoria local
 audit/out/
+
+# Reportes temporales de cobertura
+.coverage
