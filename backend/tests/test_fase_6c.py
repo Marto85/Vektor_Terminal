@@ -57,12 +57,12 @@ def test_portfolio_fixed_income_bond_enrichment(api_client, db_session):
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
 
     cp = api_client.post(
-        "/api/v1/portfolios",
+        "/api/v1/portfolios/clients",
         headers=headers,
-        json={"name": "Cartera Bonos", "currency": "USD"},
+        json={"full_name": "Cartera Bonos", "email": "bonos@vektor.local"},
     )
     assert cp.status_code == 200
-    pid = cp.json()["portfolio"]["id"]
+    pid = cp.json()["client"]["id"]
 
     tx = api_client.post(
         f"/api/v1/portfolios/{pid}/transactions",
