@@ -275,3 +275,12 @@ def test_dcf_terminal_coherence_and_net_claims_bridge():
     )
     assert low_term_capex["steady_fcf_terminal_mm"] == base["steady_fcf_terminal_mm"]
     assert round(base["intrinsic_price"] - with_claims["intrinsic_price"], 2) == 2.0
+
+
+def test_safe_excel_cell_prevents_formula_injection():
+    from app.services.export_service import _safe_excel_cell
+
+    assert _safe_excel_cell("=HYPERLINK(\"http://evil\")").startswith("'")
+    assert _safe_excel_cell("+1+1").startswith("'")
+    assert _safe_excel_cell("@SUM(A1:A2)").startswith("'")
+    assert _safe_excel_cell("Apple Inc.") == "Apple Inc."

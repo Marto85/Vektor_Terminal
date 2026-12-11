@@ -359,3 +359,23 @@ def test_token_version_revokes_previous_jwt(api_client):
         headers={"Authorization": f"Bearer {new_token}"},
         json={"current_password": "NewAdminPassword123!", "new_password": VEKTOR_ADMIN_PASSWORD},
     )
+
+
+def test_audit_logs_rbac_and_weak_password_policy(api_client):
+    login = api_client.post(
+        "/api/v1/auth/login",
+        json={"email": VEKTOR_ADMIN_EMAIL, "password": VEKTOR_ADMIN_PASSWORD},
+    )
+    assert login.status_code == 200
+    admin_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    weak = api_client.post(
+        "/api/v1/auth/change-password",
+        headers=admin_headers,
+        json={"current_password": VEKTOR_ADMIN_PASSWORD, "new_password": "onlyletters"},
+    )
+    assert weak.status_code == 400
+
+    audit_res = api_client.get("/api/v1/admin/audit-logs", headers=admin_headers)
+    assert audit_res.status_code == 200
+    assert isinstance(audit_res.json().get("logs"), list)

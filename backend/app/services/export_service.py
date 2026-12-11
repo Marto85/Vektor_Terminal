@@ -9,6 +9,13 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 
+def _safe_excel_cell(val: Any) -> Any:
+    """Neutraliza fórmulas en celdas de texto Excel (=, +, -, @, tab, cr)."""
+    if isinstance(val, str) and val.lstrip().startswith(("=", "+", "-", "@", "\t", "\r")):
+        return f"'{val}"
+    return val
+
+
 def _as_dict(value: Any) -> Dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
@@ -678,7 +685,7 @@ def build_company_workbook_bytes(
                     c.number_format = f
                 c.alignment = Alignment(horizontal="right")
             else:
-                c.value = str(v or "-")
+                c.value = _safe_excel_cell(str(v or "-"))
                 if idx > 4:
                     c.alignment = Alignment(horizontal="right")
         own_row += 1

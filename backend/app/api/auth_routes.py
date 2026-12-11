@@ -1,4 +1,5 @@
 from collections import defaultdict
+import os
 import threading
 import time
 from typing import Annotated, Optional
@@ -21,7 +22,7 @@ from app.core.security import (
     get_db,
     require_roles,
 )
-from app.models.database import User
+from app.models.database import AuditLog, User
 from app.services.auth_service import (
     authenticate_user,
     build_oauth_authorize_url,
@@ -43,13 +44,17 @@ _AUTH_RATE_LOCK = threading.Lock()
 _AUTH_RATE_BUCKETS: dict[str, list[float]] = defaultdict(list)
 
 
+_TRUSTED_PROXY_COUNT = max(1, int(os.getenv("TRUSTED_PROXY_COUNT", "1")))
+
+
 def _extract_trusted_client_ip(request: Request) -> str:
     forwarded = request.headers.get("x-forwarded-for", "")
     if forwarded:
-        # Usar el último salto agregado por el proxy confiable (Render/Edge), no el primer valor manipulable por el cliente
+        # Extraer la IP del cliente considerando los saltos de proxy confiables (Vercel/Render)
         parts = [p.strip() for p in forwarded.split(",") if p.strip()]
         if parts:
-            return parts[-1]
+            idx = max(0, len(parts) - _TRUSTED_PROXY_COUNT)
+            return parts[idx]
     return request.client.host if request.client else "unknown"
 
 
@@ -364,3 +369,27 @@ def admin_update_user(
         reset_password=payload.reset_password,
     )
     return {"status": "updated", "user": serialize_user(updated)}
+
+
+@auth_router.get("/admin/audit-logs")
+def list_audit_logs(
+    limit: int = Query(100, ge=1, le=200),
+    _admin: User = Depends(require_roles("superadmin")),
+    db: Session = Depends(get_db),
+):
+    rows = db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(limit).all()
+    return {
+        "logs": [
+            {
+                "id": r.id,
+                "actor_id": r.actor_id,
+                "actor_email": r.actor_email,
+                "action": r.action,
+                "target_type": r.target_type,
+                "target_id": r.target_id,
+                "details": r.details,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rows
+        ]
+    }

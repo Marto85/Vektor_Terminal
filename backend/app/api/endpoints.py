@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException, Depends, Query
 from fastapi.responses import JSONResponse, Response
+from collections import defaultdict
 import logging
 import math
 import threading
@@ -21,6 +22,30 @@ logger = logging.getLogger("vektor.api")
 _SCREENER_SYNC_LOCK = threading.Lock()
 _SCREENER_SYNC_COOLDOWN_SEC = 30.0
 _LAST_SCREENER_SYNC_TS = 0.0
+
+_USER_RATE_LOCK = threading.Lock()
+_USER_RATE_BUCKETS: dict[str, list[float]] = defaultdict(list)
+
+
+def _enforce_user_rate_limit(bucket: str, user: User, max_calls: int = 60, window_seconds: int = 60) -> None:
+    key = f"{bucket}:u:{getattr(user, 'id', 'anon')}"
+    now = time.monotonic()
+    cutoff = now - window_seconds
+    with _USER_RATE_LOCK:
+        if len(_USER_RATE_BUCKETS) > 1024:
+            stale = [k for k, v in _USER_RATE_BUCKETS.items() if not v or v[-1] <= cutoff]
+            for sk in stale:
+                _USER_RATE_BUCKETS.pop(sk, None)
+        hits = [t for t in _USER_RATE_BUCKETS[key] if t > cutoff]
+        if len(hits) >= max_calls:
+            _USER_RATE_BUCKETS[key] = hits
+            raise HTTPException(
+                status_code=429,
+                detail="Límite de consultas por minuto alcanzado. Esperá unos segundos.",
+                headers={"Retry-After": str(window_seconds)},
+            )
+        hits.append(now)
+        _USER_RATE_BUCKETS[key] = hits
 from app.models.database import CompanyData, CompanyProfile, PriceHistoryCache, SessionLocal, User, is_sqlite
 from app.core.yf_client import (
     _lookup_fx_multiplier,
@@ -511,7 +536,12 @@ class ValuationSimulateRequest(BaseModel):
 
 
 @router.get("/company/{ticker}/valuation")
-def get_company_valuation(ticker: str, db: Session = Depends(get_db)):
+def get_company_valuation(
+    ticker: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _enforce_user_rate_limit("valuation", current_user, max_calls=60, window_seconds=60)
     try:
         return build_valuation_report(ticker, db)
     except ValueError as e:
@@ -607,8 +637,10 @@ def _collect_company_export_payload(ticker: str, period: str, db: Session) -> di
 def export_company_xlsx(
     ticker: str,
     period: str = Query("annual", pattern="^(annual|quarterly)$"),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _enforce_user_rate_limit("export", current_user, max_calls=20, window_seconds=60)
     try:
         payload = _collect_company_export_payload(ticker, period, db)
         xlsx_bytes = build_company_workbook_bytes(
@@ -635,7 +667,12 @@ def export_company_xlsx(
 
 
 @router.get("/company/{ticker}/export/pdf")
-def export_company_pdf(ticker: str, db: Session = Depends(get_db)):
+def export_company_pdf(
+    ticker: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _enforce_user_rate_limit("export", current_user, max_calls=20, window_seconds=60)
     try:
         payload = _collect_company_export_payload(ticker, "annual", db)
         pdf_bytes = build_company_pdf_bytes(
@@ -705,7 +742,12 @@ def delete_company_custom_segments(
 
 
 @router.get("/company/{ticker}/peers")
-def get_company_peers(ticker: str, db: Session = Depends(get_db)):
+def get_company_peers(
+    ticker: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _enforce_user_rate_limit("peers", current_user, max_calls=60, window_seconds=60)
     try:
         return build_peers_comparison(ticker, db)
     except ValueError as e:

@@ -25,14 +25,20 @@ US_YAHOO_PRIMARY_EXCH = {"NYQ", "NMS", "NGM", "NCM", "ASE"}
 US_YAHOO_ALL_EXCH = US_YAHOO_PRIMARY_EXCH | {"PCX", "BTS", "OBB", "PNK"}
 
 
+def _assert_https(url: str) -> str:
+    if not str(url).startswith("https://"):
+        raise ValueError("Solo se permiten URLs HTTPS.")
+    return url
+
+
 def _sec_get_json(url: str, timeout: int = 12) -> dict[str, Any]:
-    req = urllib.request.Request(url, headers=SEC_HEADERS)
+    req = urllib.request.Request(_assert_https(url), headers=SEC_HEADERS)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
 def _sec_get_bytes(url: str, timeout: int = 20) -> bytes:
-    req = urllib.request.Request(url, headers=SEC_HEADERS)
+    req = urllib.request.Request(_assert_https(url), headers=SEC_HEADERS)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
 

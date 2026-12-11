@@ -28,7 +28,7 @@ from app.core.config import (
     get_registration_mode,
 )
 from app.core.security import create_access_token, hash_password, verify_password
-from app.models.database import EmailVerificationToken, PasswordResetToken, SessionLocal, User
+from app.models.database import AuditLog, EmailVerificationToken, PasswordResetToken, SessionLocal, User
 from app.services.email_service import (
     is_email_delivery_configured,
     send_recovery_email,
@@ -37,6 +37,54 @@ from app.services.email_service import (
 
 VALID_ROLES = ("superadmin", "advisor", "client")
 USERNAME_REGEX = re.compile(r"^[a-z0-9._]{3,32}$")
+_WEAK_PASSWORDS = {
+    "12345678", "123456789", "1234567890", "password", "password1",
+    "password123", "qwerty123", "admin123", "vektor123", "letmein123",
+}
+
+
+def validate_password_strength(password: str) -> None:
+    if not password or len(password) < 8:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="La contraseña debe tener al menos 8 caracteres.",
+        )
+    if password.strip().lower() in _WEAK_PASSWORDS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="La contraseña elegida es demasiado común o insegura.",
+        )
+    has_letter = any(ch.isalpha() for ch in password)
+    has_digit = any(ch.isdigit() for ch in password)
+    if not (has_letter and has_digit):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="La contraseña debe incluir al menos una letra y un número.",
+        )
+
+
+def record_audit_event(
+    db: Session,
+    actor: Optional[User],
+    action: str,
+    target_type: str,
+    target_id: Optional[str] = None,
+    details: Optional[dict] = None,
+) -> None:
+    try:
+        db.add(
+            AuditLog(
+                actor_id=int(actor.id) if actor else None,
+                actor_email=str(actor.email) if actor else None,
+                action=action,
+                target_type=target_type,
+                target_id=str(target_id) if target_id is not None else None,
+                details=details,
+            )
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
 
 
 def normalize_username(raw: str) -> str:
@@ -481,18 +529,29 @@ def update_user_by_admin(
             )
         target.advisor_id = advisor.id
 
+    if len(reset_password) if reset_password else 0:
+        pass
     if reset_password is not None and reset_password != "":
-        if len(reset_password) < 8:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="La nueva contraseña debe tener al menos 8 caracteres.",
-            )
+        validate_password_strength(reset_password)
         target.hashed_password = hash_password(reset_password)
         target.must_change_password = True
         target.token_version = int(getattr(target, "token_version", 1) or 1) + 1
 
     db.commit()
     db.refresh(target)
+    record_audit_event(
+        db,
+        actor_user,
+        "admin_update_user",
+        "user",
+        str(target.id),
+        details={
+            "email": email,
+            "role": role,
+            "is_active": is_active,
+            "reset_password": bool(reset_password),
+        },
+    )
     return target
 
 
@@ -508,11 +567,7 @@ def change_own_password(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="La contraseña actual es incorrecta.",
             )
-    if len(new_password) < 8:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="La nueva contraseña debe tener al menos 8 caracteres.",
-        )
+    validate_password_strength(new_password)
     user.hashed_password = hash_password(new_password)
     user.must_change_password = False
     user.token_version = int(getattr(user, "token_version", 1) or 1) + 1
@@ -572,11 +627,7 @@ def request_password_recovery(db: Session, email: str) -> dict:
 
 
 def confirm_password_reset(db: Session, token: str, new_password: str) -> User:
-    if len(new_password) < 8:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="La nueva contraseña debe tener al menos 8 caracteres.",
-        )
+    validate_password_strength(new_password)
 
     t_hash = _hash_reset_token(token.strip())
     row = (

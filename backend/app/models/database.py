@@ -329,6 +329,19 @@ class ArgentinaSocialOverride(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
 
 
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    actor_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    actor_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    action: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    target_type: Mapped[str] = mapped_column(String(60), nullable=False)
+    target_id: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    details: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
 def run_schema_migrations() -> None:
     """Agrega columnas nuevas a tablas existentes de forma idempotente (SQLite/PostgreSQL)."""
     inspector = inspect(engine)
