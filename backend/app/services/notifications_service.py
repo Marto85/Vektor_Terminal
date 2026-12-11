@@ -10,11 +10,11 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.models.database import (
+    AlertNotification,
     AlertRule,
     CompanyMarketCache,
     PushSubscription,
     User,
-    WatchlistNotification,
 )
 from app.services.email_service import send_generic_email
 
@@ -192,13 +192,17 @@ def evaluate_alert_rules(db: Session) -> dict[str, Any]:
         rule.last_triggered_at = now
         if effective_channel in ("push", "both"):
             db.add(
-                WatchlistNotification(
-                    user_id=int(user.id),
+                AlertNotification(
+                    rule_fingerprint=f"rule:{rule.id}:{rule.ticker}:{now.strftime('%Y-%m-%d')}",
+                    watchlist_id=0,
+                    watchlist_name="Alertas Automáticas",
                     ticker=rule.ticker,
+                    company_name=rule.ticker,
+                    alert_type="custom_metric",
                     title=f"Alerta {rule.ticker}",
-                    message=hit_msg,
+                    detail=hit_msg[:250],
                     is_read=False,
-                    created_at=now,
+                    triggered_at=now,
                 )
             )
         if effective_channel in ("email", "both"):
