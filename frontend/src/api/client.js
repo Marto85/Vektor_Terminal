@@ -89,7 +89,7 @@ if (apiClient?.interceptors?.request) {
     config._vektorSlowTimer = setTimeout(() => {
       _slowSet.add(reqId);
       _emitWakeupState();
-    }, 3000);
+    }, 7000);
     return config;
   });
 }
