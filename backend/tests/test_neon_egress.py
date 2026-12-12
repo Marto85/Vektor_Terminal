@@ -331,3 +331,14 @@ def test_parsed_summary_cold_start_avoids_raw_facts_download(db_session):
     assert meta["sic"] == "7372"
     assert parsed["annual_metrics"][0]["2025"] == 100.0
     assert spy.count("company_data.raw_facts") == 0  # cero descargas del JSON pesado en cold start
+
+
+def test_ping_does_not_touch_database(api_client, db_session):
+    spy = SqlSpy(db_session)
+    try:
+        resp = api_client.get("/ping")
+    finally:
+        spy.stop()
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok"}
+    assert len(spy.statements) == 0
