@@ -1,4 +1,5 @@
 import os
+import re
 
 # Entorno de ejecución: "development" | "production"
 VEKTOR_ENV = os.getenv("VEKTOR_ENV", "development").strip().lower()
@@ -68,9 +69,18 @@ def get_registration_mode() -> str:
         return "closed"
     return "open"
 
+def _clean_url(raw: str, default: str) -> str:
+    """Limpia URLs de entorno, incluso si fueron pegadas en formato Markdown [url](url)."""
+    val = (raw or default).strip()
+    md_match = re.match(r"^\[([^\]]+)\]\((https?://[^)]+)\)$", val)
+    if md_match:
+        val = md_match.group(2).strip()
+    return val.rstrip("/")
+
+
 # --- Configuración OAuth 2.0 y Correo (Etapa 13 - Opcional / Tier Gratuito) ---
-FRONTEND_APP_URL = os.getenv("FRONTEND_APP_URL", "http://localhost:5173").rstrip("/")
-BACKEND_PUBLIC_URL = os.getenv("BACKEND_PUBLIC_URL", "http://127.0.0.1:8000").rstrip("/")
+FRONTEND_APP_URL = _clean_url(os.getenv("FRONTEND_APP_URL", ""), "http://localhost:5173")
+BACKEND_PUBLIC_URL = _clean_url(os.getenv("BACKEND_PUBLIC_URL", ""), "http://127.0.0.1:8000")
 
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
