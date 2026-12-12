@@ -25,25 +25,34 @@ Documento vivo de arquitectura y evolución funcional de **VektorTerminal**.
   - **Tablas Financieras Responsivas:** scroll horizontal fluido con primera columna fija (`sticky left-0`) y ancho optimizado en dispositivos móviles.
   - **Progressive Web App (PWA):** configuración de `manifest.webmanifest`, ícono vectorial instalable y *service worker* (`sw.js`) con estrategia *Network-First* y activación inmediata (`skipWaiting`) para instalar la terminal en iOS, Android y escritorio.
 - [x] **Etapa 16 — Despliegue en Producción (Neon PostgreSQL + Render + Vercel):**
-  - **Persistencia en Neon y Backend en Render (`render.yaml` + `main.py`):** normalización explícita del driver a `postgresql+psycopg2://` (`psycopg2-binary`), endpoint de salud `/health` activo en `[https://vektor-terminal.onrender.com/health](https://vektor-terminal.onrender.com/health)` y migraciones automáticas idempotentes sin afectar SQLite local.
+  - **Persistencia en Neon y Backend en Render (`render.yaml` + `main.py`):** normalización explícita del driver a `postgresql+psycopg2://` (`psycopg2-binary`), endpoint de salud `/health` activo en `https://vektor-terminal.onrender.com/health` y migraciones automáticas idempotentes sin afectar SQLite local.
   - **Frontend en Vercel (`vite.config.js` + `App.jsx` + `vercel.json`):** carga diferida (`React.lazy` + `Suspense`), particionado de chunks (`manualChunks`), rewrites SPA/API apuntando al backend en Render y cabeceras `no-cache` para actualización automática del Service Worker.
+- [x] **Etapa 17 — Módulo Argentina, Renta Fija USD y Gurús de Inversión (`13F`):**
+  - **Mercado Argentino y Renta Fija (`argentina_service.py` + `ArgentinaTab.jsx`):** Tablero Cambiario (`Mayorista A3500`, `Oficial`, `MEP`, `CCL`), `Riesgo País (EMBI+)`, `^MERV` / `ARGT`, Visor de Trayectoria Interactiva, Calculadora de Dólar Real Histórico (IPC Argentina / bilateral `CPIAUCSL`), Macro BCRA/INDEC, Termómetro Social/Político editable por `superadmin`, y **Bonos Soberanos y Provinciales USD** con cupón step-up, paridad real, TIR y duration modificada.
+  - **Gurús de Inversión (`gurus_service.py` + `GurusTab.jsx` + `GuruDetailView.jsx`):** seguimiento de carteras `13F` de fondos institucionales referentes agrupados por estilo (*GARP*, *Valor*, *Crecimiento agresivo*, *Otro*), identificación de gestor/CEO referente y análisis de compras, ventas e incrementos trimestrales.
+- [x] **Etapa 18 — Unificación UX, Enrutamiento SPA, Macro Lab Avanzado y Hardening de Producción:**
+  - **React Router DOM y Unificación de Valoración:** URLs dedicadas por vista (`/`, `/empresa/:ticker/:tab`, `/gurus`, `/gurus/:cik`, `/screener`, `/macro-lab`, `/argentina`, `/carteras`, etc.) con redirección a `/` sin sesión, y unificación de *Valoración* y *Modelos de Valuación* en `ValuationTab.jsx` (*Múltiplos*, *Modelos* y *Competidores*).
+  - **Macro Lab Real y P/E Histórico:** series ajustadas por inflación (`CPI`) e historial `P/E` de índices (`S&P 500`, `Nasdaq 100`, etc.) con promedios históricos comparativos.
+  - **OAuth 2.0, SMTP, Preferencias y QA Gate CI (`qa.yml`):** credenciales OAuth 2.0 activas en Google Cloud y GitHub, envío real de recuperación y alertas vía Gmail SMTP (`smtp.gmail.com:587`), cambio de email para `superadmin`, preferencias de alertas (Email / Push), umbral de cobertura backend `--cov-fail-under=75` (125 tests `pytest`, 27 tests `Vitest`), `bandit`, `pip-audit` y `npm audit`.
+- [x] **Etapa 19 — Optimización de Egress en Neon y Mitigación de Cold Starts:**
+  - **Caché L1 Zlib + `parsed_summary` + Proyecciones SQL:** implementación de `CompressedRowCache` (`row_cache.py`), resumen pre-parseado `CompanyData.parsed_summary`, proyecciones livianas (`peek_company_cik()`, `peek_company_meta()`, `macro_lab_v5`) y endpoint de diagnóstico `/api/v1/internal/cache-stats` (`superadmin`).
+  - **Keep-Alive Sin DB (`/ping`):** endpoint `GET /ping` libre de consultas SQL conectado a `cron-job.org` en franja `07:00–22:50 ART` para evitar *cold starts* durante el horario operativo sin consumir cuota innecesaria de Neon ni de Render.
 
 ---
 
 ## Backlog Operativo Post-Despliegue (Producción)
 
-- [ ] **Poblado inicial del Screener en Neon:** ejecutar sincronización por lotes en producción para poblar la tabla de emisores cacheados y activar el *Radar Fundamental* en la pantalla de inicio.
-- [ ] **Endurecimiento de seguridad en Render:** restringir `ALLOWED_ORIGINS` y `FRONTEND_APP_URL` exclusivamente al dominio definitivo de Vercel (eliminando `localhost`) y rotar la contraseña inicial de `superadmin`.
-- [ ] **Mitigación de *Cold Starts* en Render Free:** configurar un monitor HTTP externo gratuito (cada 10–14 minutos de lunes a viernes en horario operativo) apuntando a `[https://vektor-terminal.onrender.com/health](https://vektor-terminal.onrender.com/health)`.
-- [ ] **Credenciales OAuth 2.0 en nube:** registrar callbacks de producción en Google Cloud Console y GitHub Developer Settings (`/api/v1/auth/oauth/google/callback` y `.../github/callback`) y cargar `CLIENT_ID` / `CLIENT_SECRET` en Render.
+- [x] **Poblado inicial del Screener en Neon:** universo curado sincronizado y operativo con actualización por lotes en segundo plano.
+- [x] **Endurecimiento de seguridad y OAuth 2.0 en Render:** `ALLOWED_ORIGINS`, `FRONTEND_APP_URL`, `BACKEND_PUBLIC_URL`, Google/GitHub OAuth 2.0 y Gmail SMTP configurados en producción.
+- [x] **Mitigación de *Cold Starts* en Render Free:** monitor externo configurado en `cron-job.org` cada 10 minutos (`07:00–22:50 ART`) apuntando a `https://vektor-terminal.onrender.com/ping`.
+- [ ] **Entorno de Staging permanente (opcional):** replicar rama `staging` en Neon y servicio paralelo en Render según `docs/BACKUP_AND_STAGING.md`.
 
 ---
 
-## Próximas Etapas Funcionales (Candidatas Etapa 17+)
+## Próximas Etapas Funcionales (Candidatas Etapa 20+)
 
-- [ ] **Etapa 17A — Evaluación Automática de Alertas en Segundo Plano:** endpoint protegido por token invocable mediante cron externo para evaluar reglas de Watchlist y filings SEC periódicamente sin requerir sesión activa, con opción de notificación por correo electrónico.
-- [ ] **Etapa 17B — Módulo Mercado Argentino (CEDEARs, BYMA y FX Implícito):** incorporación de ratios de conversión de CEDEARs, valuación simultánea en ARS y USD implícito (MEP/CCL) y seguimiento de activos locales junto a ADRs.
-- [ ] **Etapa 17C — Renta Fija y Curva de Rendimientos:** análisis de bonos soberanos y corporativos (TIR, *Duration* modificada, paridad y calendario de cupones) integrado al módulo de Carteras & CRM.
+- [ ] **Etapa 20A — Evaluación Automática de Alertas en Segundo Plano:** endpoint protegido por token invocable mediante cron externo para evaluar reglas de Watchlist y filings SEC periódicamente sin requerir sesión activa, enviando notificaciones por correo electrónico / push según preferencia del usuario.
+- [ ] **Etapa 20B — Integración de CEDEARs y Valuación Local BYMA:** incorporación de ratios de conversión de CEDEARs y valuación simultánea en ARS y USD implícito (MEP/CCL) dentro del módulo de Carteras & CRM.
 
 ---
 

@@ -15,4 +15,4 @@
    pg_restore --dbname="$STAGING_DATABASE_URL" --clean --if-exists --no-owner --no-acl vektor_backup_YYYYMMDD.dump
    ```
 3. **Point-in-Time Restore (PITR) en Neon:** Usar la consola de Neon -> *Branches* -> *Restore* seleccionando fecha/hora exacta antes de cualquier incidente.
-4. **Verificación post-restauración:** Ejecutar `GET /health` (`{"status": "ok", "database": "ok"}`) y validar conteo de `users` y `portfolios`.
+4. **Verificación post-restauración:** Ejecutar `GET /ping` (disponibilidad del proceso sin consultar la DB), `GET /health` (`{"status": "ok", "database": "ok"}`), validar conteo de `users` y `portfolios`, y (como `superadmin`) revisar `GET /api/v1/internal/cache-stats` para confirmar el estado de la caché L1 en memoria.

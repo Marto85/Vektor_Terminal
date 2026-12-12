@@ -14,8 +14,8 @@
 
 ### Inicio de Sesión
 - Podés ingresar escribiendo tu **nombre de usuario** o tu **correo electrónico** junto con tu contraseña.
-- También podés acceder con un clic mediante tu cuenta de **Google** o **GitHub** (cuando estén habilitados en la configuración del servidor).
-- *(Nota operativa: en el entorno cloud gratuito, si la terminal estuvo inactiva más de 15 minutos, el primer inicio de sesión puede demorar entre 30 y 50 segundos mientras despierta el servidor backend).*
+- También podés acceder con un clic mediante tu cuenta de **Google** o **GitHub** (OAuth 2.0 activo en producción).
+- *(Nota operativa: el servidor cuenta con monitoreo keep-alive en franja `07:00–22:50 ART`; fuera de ese horario, si estuvo inactivo más de 15 minutos, el primer inicio de sesión puede demorar entre 30 y 50 segundos mientras despierta el backend).*
 
 ### Crear Cuenta (Registro por Invitación o Desarrollo)
 - En entornos de producción privados, el auto-registro puede estar **cerrado** (solo un `superadmin` crea cuentas desde **Usuarios y Roles**) o habilitado mediante un **código de invitación** (`VEKTOR_INVITE_CODE`).
@@ -28,9 +28,9 @@
 3. Pegá el código recibido (o abrí directamente el enlace de recuperación) y definí una nueva contraseña para ingresar de inmediato.
 
 ### Roles y Administración de Usuarios
-- **`client` (Cliente):** acceso completo a investigación fundamental, watchlists, comparador, screener y consulta de su cartera asignada.
+- **`client` / `user` (Cliente / Usuario):** acceso completo a investigación fundamental, watchlists, comparador, screener, gurús y consulta de su cartera asignada.
 - **`advisor` (Asesor):** acceso a las herramientas de análisis más el módulo **Carteras & CRM** para gestionar legajos de clientes y registrar operaciones.
-- **`superadmin` (Administrador):** acceso total al sistema y al panel **Usuarios y Roles** (en el menú lateral o en el menú de cuenta arriba a la derecha) para crear cuentas internas, asignar roles y vincular clientes con asesores.
+- **`superadmin` (Administrador):** acceso total al sistema y al panel **Usuarios y Roles** (en el menú lateral o en el menú de cuenta arriba a la derecha) para crear cuentas internas, asignar roles, vincular clientes con asesores y actualizar su propio correo electrónico desde la plataforma.
 
 ---
 
@@ -80,10 +80,10 @@ La aplicación utiliza la misma URL web tanto en computadora como en teléfono, 
 
 ### A. Inicio, Panorama de Mercado y Macro Lab
 - **Inicio y Mercado:** portal inicial con buscador rápido, accesos directos a flujos de trabajo (*Screener*, *Comparador*, *Value Contrarian*, *Quality Compounders*), pulso de mercado a 30 días (`SPY`, `QQQ`, `ARGT`, `^TNX`), **Radar Fundamental** (*Potencial WS*, *Alto FCF Yield* y *Recientes*) y titulares financieros filtrables.
-- **Macro Lab:** presenta tasas de referencia del Tesoro de EE. UU., pendiente de curva, inflación, tasas reales y diferenciales de crédito para contextualizar el costo del capital.
+- **Macro Lab:** presenta tasas de referencia del Tesoro de EE. UU., pendiente de curva, series reales ajustadas por inflación (`CPI`), diferenciales de crédito e historial `P/E` de los principales índices (`S&P 500`, `Nasdaq 100`, etc.) con promedios históricos comparativos (5, 10 y 15 años) para contextualizar el costo del capital.
 
 ### B. Watchlists y Alertas (incluyendo Filings SEC)
-- Permite crear múltiples listas de seguimiento, reordenar emisores, definir **precios objetivo de compra y venta**, registrar notas de tesis y configurar alertas sobre métricas fundamentales o de mercado con panel de notificaciones.
+- Permite crear múltiples listas de seguimiento, reordenar emisores, definir **precios objetivo de compra y venta**, registrar notas de tesis y configurar alertas sobre métricas fundamentales o de mercado con selección de canal de entrega (**Email** y/o **Push**).
 - **Alertas Automáticas de Filings SEC:** detecta automáticamente nuevas presentaciones oficiales (`10-K`, `10-Q`, `20-F`, `6-K`) de los últimos 30 días para las empresas en seguimiento y envía una notificación deduplicada con acceso directo al documento en SEC EDGAR.
 
 ### C. Resumen y Noticias
@@ -97,18 +97,19 @@ La aplicación utiliza la misma URL web tanto en computadora como en teléfono, 
   - **Estado de Flujo de Efectivo**
   - **Ratios** (rentabilidad, asignación de capital, márgenes, DuPont, ciclo de conversión de efectivo, liquidez y solvencia)
 
-### E. Valoración
-Se divide en dos subsecciones:
-1. **Múltiplos y Modelo:**
+### E. Valoración (Múltiplos, Modelos y Competidores)
+Unifica en una sola vista todas las herramientas de valuación en tres subpestañas (`Múltiplos`, `Modelos` y `Competidores`; los enlaces previos a *Modelos* redirigen automáticamente):
+1. **Múltiplos y Auditoría:**
    - **Perfil Sectorial:** detecta automáticamente si la empresa es corporativa estándar o financiera/bancaria para aplicar el modelo adecuado.
    - **Auditoría de Calidad Contable y Rubros Extraordinarios (Anual y Trimestral):** detecta automáticamente variaciones notables respecto a años o trimestres previos (compresión de margen bruto u operativo por reinversión/expansión vs. deterioro, saltos en SG&A/OpEx, CapEx expansivo, tasa impositiva atípica, alta SBC o partidas no operativas). Muestra **ambas lecturas**: la valuación con la **Realidad Fría (números actuales)** y la valuación **Sin Circunstancia Extraordinaria (Normalizada)**, tanto en el DCF como en la columna adicional de **Múltiplos Normalizados (5Y)**.
    - **Consenso de Wall Street y Dinámica de Márgenes:** proyecta ingresos y BPA esperados (0Q, +1Q, 0Y, +1Y), muestra la evolución de márgenes a 5 años (distinguiendo compresión intencional con crecimiento de ventas de un deterioro estructural) y enlaza los últimos comunicados **SEC 8-K (Ítem 2.02)**.
    - **Tabla de Múltiplos Históricos:** compara valuación EV y Equity de los últimos ejercicios contra el **Actual (LTM)**, el **Promedio 5Y** y la **Mediana 5Y**.
+2. **Modelos (DCF Inverso, DCF 2 Etapas y Excess Return):**
    - **DCF Inverso (Expectations Investing):** calcula la tasa de crecimiento implícita en la cotización actual del mercado a 5 y 10 años.
    - **Simulador de Valor Intrínseco:**
      - *Empresas Estándar:* **DCF en 2 Etapas** (motor unificado en backend con ΔNWC sectorial, fade de crecimiento en años 4–5 y prima por riesgo país editable) con triangulación simultánea por **Perpetuidad de Gordon** y **Múltiplo de Salida**.
      - *Bancos y Financieras:* **Modelo Excess Return** basado en ROE esperado, Costo de Equity (`Ke`), *Payout Ratio* y múltiplo de salida **P/TBV**.
-2. **Competidores:**
+3. **Competidores:**
    - Compara automáticamente la empresa activa contra sus pares directos del sector, mostrando **Promedio**, **Mediana** y la **Prima / (Descuento)** porcentual de la empresa analizada frente a la mediana del grupo.
 
 ### F. Propiedad e Insiders (SEC 13F y Form 4)
@@ -151,6 +152,10 @@ Buscador cuantitativo sobre un universo curado de emisores globales y ADRs:
 - **Termómetro Social y Político:** evolución histórica de `Pobreza (INDEC EPH)`, `Indigencia (INDEC EPH)`, `Pobreza (ODSA · UCA)` e `ICG (Universidad Torcuato Di Tella)`, con etiqueta de antigüedad y edición persistente en base de datos para usuarios `superadmin` (`Editar / Cargar dato`).
 - **Bonos Soberanos y Provinciales en USD:** cotización en USD cada 100 VN para Globales (`GD29–GD46`), Bonares (`AL29–AL41`) y Provinciales (`BA37D`, `BDC28`, `CO26D`, `PMM29`, `NQN30`, `SF27D`), con cálculo contractual de **Cupón vigente** (incluyendo *step-ups*), **Paridad real (%)**, **TIR (%)** y **Duration modificada**.
 - **Noticias de Economía y Política:** grilla con filtros por tema (`Economía`, `Política`) y medio (7 medios argentinos), enlace directo y botón **Copiar link**.
+
+### L. Gurús de Inversión (SEC 13F)
+- **Catálogo por Estilo (`/gurus`):** agrupa fondos institucionales referentes en cuatro columnas (*GARP*, *Valor*, *Crecimiento agresivo* y *Otro*), mostrando el nombre del fondo y su gestor/CEO referente (ej. Pershing Square / Bill Ackman).
+- **Detalle de Cartera (`/gurus/:cik`):** permite inspeccionar las tenencias `13F` actualizadas del fondo, peso en cartera, valuación y movimientos trimestrales (nuevas compras, incrementos, reducciones y salidas totales), con enlace directo al análisis de cada empresa en la terminal.
 
 ---
 

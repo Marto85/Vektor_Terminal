@@ -79,9 +79,11 @@ Esta guía complementa al [Manual de Usuario](MANUAL_USUARIO.md) mostrando **qu�
 
 ---
 
-## 5. Valoración (Auditoría Contable, Consenso y DCF Inverso)
+## 5. Valoración — Múltiplos, Auditoría y Consenso (Unificada)
 
 ![Valoración y DCF Inverso](images/05_valoracion_dcf.png)
+
+> *(Nota: las herramientas de Múltiplos, Modelos DCF/Excess Return y Competidores se encuentran unificadas bajo la pestaña **Valoración** en `/empresa/:ticker/valoracion`.)*
 
 - **Qué se hace acá:**
   - Evaluar si la acción está barata o cara respecto a su propia historia (5 años) y qué crecimiento está descontando el precio actual del mercado.
@@ -149,7 +151,7 @@ Esta guía complementa al [Manual de Usuario](MANUAL_USUARIO.md) mostrando **qu�
 
 ---
 
-## 10. Modelos de Valuación (DCF 2 Etapas y Excess Return)
+## 10. Valoración — Modelos (DCF 2 Etapas y Excess Return)
 
 ![Modelos de Valuación](images/10_modelos_valuacion.png)
 
@@ -169,7 +171,7 @@ Esta guía complementa al [Manual de Usuario](MANUAL_USUARIO.md) mostrando **qu�
 - **Qué se hace acá:**
   - Evaluar el contexto macroeconómico de EE. UU. y la valuación relativa de los principales índices bursátiles antes de asignar capital.
 - **Qué información brinda:**
-  - Series históricas ajustadas por inflación (`CPI` de FRED), tasas del Tesoro (`10Y`, `2Y`, `3M`), tasas reales (`TIPS`), diferenciales de crédito *High Yield*, **Equity Risk Premium (`ERP`)** y snapshots diarios de `P/E` y `Earnings Yield` de `SPY`, `QQQ`, `DIA`, `IWM`, `EWZ` y `EEM` (`N/D` cuando Yahoo no informa P/E).
+  - Series históricas reales ajustadas por inflación (`CPI` de FRED), tasas del Tesoro (`10Y`, `2Y`, `3M`), tasas reales (`TIPS`), diferenciales de crédito *High Yield*, **Equity Risk Premium (`ERP`)** y seguimiento de `P/E` actual e histórico de `S&P 500`, `Nasdaq 100`, `DIA`, `IWM`, `EWZ` y `EEM` con promedios comparativos (5, 10 y 15 años).
 - **Cómo interpretarlo:**
   - Un **ERP** comprimido o negativo frente a bonos del Tesoro sugiere que la bolsa ofrece poco premio por asumir riesgo accionario respecto a renta fija libre de riesgo.
   - Comparar el `P/E` actual de cada índice contra su media histórica te ayuda a calibrar expectativas de retorno de mercado.
@@ -215,3 +217,14 @@ Esta guía complementa al [Manual de Usuario](MANUAL_USUARIO.md) mostrando **qu�
   - **Bonos Soberanos y Provinciales USD:** tabla con **Cupón vigente** (incluyendo *step-ups*), **Paridad real (%)**, **TIR (%)** y **Duration modificada**, más acceso directo a velas históricas.
 - **Cómo interpretarlo:**
   - Usá la **comparativa dual** para contrastar por ejemplo *Riesgo País* vs. *Dólar CCL* o *Pobreza INDEC* vs. *ICG UTDT*, y la calculadora de **Dólar Real Histórico** (con y sin IPC EE.UU.) para evaluar si el tipo de cambio actual está atrasado o competitivo frente a ciclos históricos argentinos.
+
+---
+
+## 15. Gurús de Inversión (Carteras 13F)
+
+- **Qué se hace acá:**
+  - Explorar las carteras institucionales (`13F`) de los principales inversores y fondos referentes del mercado global (`/gurus`), clasificados por estilo (*GARP*, *Valor*, *Crecimiento agresivo*, *Otro*) y con identificación del gestor/CEO principal.
+- **Qué información brinda:**
+  - Posiciones reportadas ante la SEC, peso porcentual en cartera, valor de mercado y variación trimestral (compras nuevas, incrementos, reducciones y salidas completas), con enlace directo a la ficha fundamental de cada empresa en la terminal.
+- **Cómo interpretarlo:**
+  - Priorizá las **compras nuevas de alto peso** y los **incrementos sostenidos** en varios trimestres por sobre ajustes marginales de cartera, recordando que los formularios `13F` reflejan posiciones al cierre de cada trimestre calendario.
