@@ -13,7 +13,6 @@ import {
   Search,
   Bell,
   Download,
-  Calculator,
   Globe,
   Landmark,
   Presentation,
@@ -89,7 +88,6 @@ const WatchlistTab = lazyWithRetry(() => import("./components/WatchlistTab"));
 const ValuationTab = lazyWithRetry(() => import("./components/ValuationTab"));
 const ComparatorTab = lazyWithRetry(() => import("./components/ComparatorTab"));
 const ScreenerTab = lazyWithRetry(() => import("./components/ScreenerTab"));
-const ValuationModelsTab = lazyWithRetry(() => import("./components/ValuationModelsTab"));
 const MacroLabTab = lazyWithRetry(() => import("./components/MacroLabTab"));
 const ArgentinaTab = lazyWithRetry(() => import("./components/ArgentinaTab"));
 const InvestmentThesisTab = lazyWithRetry(() => import("./components/InvestmentThesisTab"));
@@ -106,7 +104,6 @@ const GLOBAL_TAB_PATHS = {
   Gurus: "/gurus",
   Screener: "/screener",
   Comparador: "/comparador",
-  Modelos: "/modelos",
   MacroLab: "/macro",
   Argentina: "/argentina",
   Tesis: "/tesis",
@@ -344,7 +341,7 @@ function App() {
           setActiveSidebarTab("Valoracion");
           navigate(`/empresa/${currentTicker}/valoracion?subtab=modelos`, { replace: true });
         } else {
-          setActiveSidebarTab("Modelos");
+          navigate("/", { replace: true });
         }
         return;
       }
@@ -402,7 +399,6 @@ function App() {
     { id: "Gurus", name: "Gurús de inversión", icon: Users },
     { id: "Screener", name: "Screener", icon: Filter },
     { id: "Comparador", name: "Comparador", icon: Scale },
-    { id: "Modelos", name: "Modelos de Valuación", icon: Calculator },
     { id: "MacroLab", name: "Macro Lab", icon: Globe },
     { id: "Argentina", name: "Argentina", icon: Landmark },
     { id: "Tesis", name: "Tesis de Inversión", icon: Presentation },
@@ -553,18 +549,14 @@ function App() {
 
   const navigateToTab = (tabId, opts = {}) => {
     const nextSubTab = opts.subTab || valuationSubTab || "multiplos";
-    if (tabId === "Modelos" && hasLoadedCompany && currentTicker) {
-      setValuationSubTab("modelos");
-      setActiveSidebarTab("Valoracion");
-      setMobileMenuOpen(false);
-      navigate(`/empresa/${currentTicker}/valoracion?subtab=modelos`);
-      return;
-    }
     if (opts.subTab) {
       setValuationSubTab(opts.subTab);
     }
     setActiveSidebarTab(tabId);
     setMobileMenuOpen(false);
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTop = 0;
+    }
     if (COMPANY_TAB_SLUGS[tabId]) {
       const sym = (opts.ticker || currentTicker || "AAPL").toUpperCase();
       const subQ =
@@ -806,7 +798,6 @@ function App() {
       activeSidebarTab === "Tablero" ||
       activeSidebarTab === "Gurus" ||
       activeSidebarTab === "Screener" ||
-      activeSidebarTab === "Modelos" ||
       activeSidebarTab === "MacroLab" ||
       activeSidebarTab === "Argentina" ||
       activeSidebarTab === "Tesis" ||
@@ -826,7 +817,6 @@ function App() {
         activeSidebarTab === "Tablero" ||
         activeSidebarTab === "Gurus" ||
         activeSidebarTab === "Screener" ||
-        activeSidebarTab === "Modelos" ||
         activeSidebarTab === "MacroLab" ||
         activeSidebarTab === "Argentina" ||
         activeSidebarTab === "Tesis" ||
@@ -2093,28 +2083,6 @@ function App() {
               <ErrorBoundary key={`Propiedad-${currentTicker}`} compact>
                 <Suspense fallback={<TabFallback />}>
                   <OwnershipInsidersTab ticker={currentTicker} />
-                </Suspense>
-              </ErrorBoundary>
-            )}
-
-            {/* ALIAS STANDALONE: MODELOS DE VALUACIÓN (SOLO SI NO HAY EMPRESA CARGADA) */}
-            {activeSidebarTab === "Modelos" && (
-              <ErrorBoundary key="Modelos" compact>
-                <Suspense fallback={<TabFallback />}>
-                  <ValuationModelsTab
-                    initialTicker={hasLoadedCompany ? currentTicker : ""}
-                    recentTickers={recentTickers}
-                    onOpenInfo={openGlossary}
-                    onSelectGlobalTicker={(sym) => {
-                      const upper = sym.toUpperCase();
-                      setCurrentTicker(upper);
-                      setHasLoadedCompany(true);
-                      setValuationSubTab("modelos");
-                      setActiveSidebarTab("Valoracion");
-                      executeSearch(upper, period, false);
-                      navigate(`/empresa/${upper}/valoracion?subtab=modelos`);
-                    }}
-                  />
                 </Suspense>
               </ErrorBoundary>
             )}
