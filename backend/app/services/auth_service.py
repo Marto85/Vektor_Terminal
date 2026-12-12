@@ -817,11 +817,6 @@ def handle_oauth_callback(db: Session, provider: str, code: str, state: str) -> 
                 user.auth_provider = prov
             db.commit()
     else:
-        if get_registration_mode() != "open":
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Tu cuenta no está habilitada para auto-registro. Solicitá acceso al administrador.",
-            )
         uname = _generate_unique_username(db, preferred_user)
         user = User(
             username=uname,
