@@ -2,7 +2,6 @@ import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   Home,
-  Briefcase,
   Bookmark,
   FileText,
   FileSpreadsheet,
@@ -92,14 +91,12 @@ const MacroLabTab = lazyWithRetry(() => import("./components/MacroLabTab"));
 const ArgentinaTab = lazyWithRetry(() => import("./components/ArgentinaTab"));
 const InvestmentThesisTab = lazyWithRetry(() => import("./components/InvestmentThesisTab"));
 const OwnershipInsidersTab = lazyWithRetry(() => import("./components/OwnershipInsidersTab"));
-const PortfoliosCRMTab = lazyWithRetry(() => import("./components/PortfoliosCRMTab"));
 const GurusTab = lazyWithRetry(() => import("./components/GurusTab"));
 
 const RECENT_STORAGE_KEY = "tf_recent_tickers_v1";
 
 const GLOBAL_TAB_PATHS = {
   Inicio: "/",
-  Carteras: "/carteras",
   Tablero: "/listas",
   Gurus: "/gurus",
   Screener: "/screener",
@@ -117,7 +114,6 @@ const PATH_ALIASES = {
   "/macro-lab": "/macro",
   "/watchlist": "/listas",
   "/listas-de-seguimiento": "/listas",
-  "/cartera": "/carteras",
 };
 
 const COMPANY_TAB_SLUGS = {
@@ -163,7 +159,6 @@ function App() {
     isAuthenticated,
     logout,
     isAdvisorOrAdmin,
-    isClient,
     pendingResetToken,
   } = useAuth();
   const [unauthView, setUnauthView] = useState("landing");
@@ -386,11 +381,6 @@ function App() {
 
   const globalNavItems = [
     { id: "Inicio", name: "Inicio y Mercado", icon: Home },
-    {
-      id: "Carteras",
-      name: isClient ? "Mi Cartera" : "Carteras y Clientes",
-      icon: Briefcase,
-    },
     {
       id: "Tablero",
       name: "Listas de Seguimiento",
@@ -794,7 +784,6 @@ function App() {
     setSearchResults([]);
     const shouldSwitch =
       activeSidebarTab === "Inicio" ||
-      activeSidebarTab === "Carteras" ||
       activeSidebarTab === "Tablero" ||
       activeSidebarTab === "Gurus" ||
       activeSidebarTab === "Screener" ||
@@ -813,7 +802,6 @@ function App() {
       setShowDropdown(false);
       const shouldSwitch =
         activeSidebarTab === "Inicio" ||
-        activeSidebarTab === "Carteras" ||
         activeSidebarTab === "Tablero" ||
         activeSidebarTab === "Gurus" ||
         activeSidebarTab === "Screener" ||
@@ -1627,17 +1615,6 @@ function App() {
               />
             )}
 
-            {/* VISTA CRM DE CLIENTES Y CARTERAS (PPP + TWR) */}
-            {activeSidebarTab === "Carteras" && (
-              <ErrorBoundary key="Carteras" compact>
-                <Suspense fallback={<TabFallback />}>
-                  <PortfoliosCRMTab
-                    onSelectCompany={(sym) => executeSearch(sym, period, true)}
-                  />
-                </Suspense>
-              </ErrorBoundary>
-            )}
-
             {/* VISTA LISTAS DE SEGUIMIENTO Y CENTRO DE NOTIFICACIONES */}
             {activeSidebarTab === "Tablero" && (
               <ErrorBoundary key="Tablero" compact>
@@ -2176,7 +2153,7 @@ function App() {
         </div>
 
         {/* BARRA INFERIOR DE ACCESO RÁPIDO MOBILE (< 768px) */}
-        <nav className="md:hidden fixed bottom-0 inset-x-0 min-h-14 pb-[env(safe-area-inset-bottom)] bg-[#262b36] border-t border-gray-700 z-40 grid grid-cols-5 items-center text-[10px]">
+        <nav className="md:hidden fixed bottom-0 inset-x-0 min-h-14 pb-[env(safe-area-inset-bottom)] bg-[#262b36] border-t border-gray-700 z-40 grid grid-cols-4 items-center text-[10px]">
           <button
             type="button"
             onClick={() => navigateToTab("Inicio")}
@@ -2186,17 +2163,6 @@ function App() {
           >
             <Home className="w-4 h-4 mb-0.5" />
             <span>Inicio</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigateToTab("Carteras")}
-            className={`flex flex-col items-center justify-center py-1 cursor-pointer ${
-              activeSidebarTab === "Carteras" ? "text-orange-500 font-semibold" : "text-gray-400"
-            }`}
-          >
-            <Briefcase className="w-4 h-4 mb-0.5" />
-            <span>Carteras</span>
           </button>
 
           <button
