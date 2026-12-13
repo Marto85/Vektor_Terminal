@@ -22,6 +22,7 @@ import {
   Scale,
 } from 'lucide-react';
 import { getGlossaryEntry } from '../data/metricsGlossary';
+import { formatMultiple, formatNumber, formatPercent } from '../utils/format';
 import ValuationModelsTab from './ValuationModelsTab';
 
 function formatMult(val, suffix = 'x') {
@@ -810,7 +811,7 @@ export default function ValuationTab({
                           </div>
                           <span className="font-extrabold text-orange-700 tabular-nums text-sm">
                             {impliedGrowthNow !== null && impliedGrowthNow !== undefined
-                              ? `${impliedGrowthNow >= 0 ? '+' : ''}${impliedGrowthNow.toFixed(1)}%`
+                              ? formatPercent(impliedGrowthNow, 1, true)
                               : 'N/D'}
                           </span>
                         </div>
@@ -835,8 +836,7 @@ export default function ValuationTab({
                             </span>
                           </div>
                           <span className="font-bold text-slate-800 tabular-nums text-sm">
-                            {expectedBenchmarkPct >= 0 ? '+' : ''}
-                            {expectedBenchmarkPct.toFixed(1)}%
+                            {formatPercent(expectedBenchmarkPct, 1, true)}
                           </span>
                         </div>
                         <div className="h-2.5 bg-gray-100 rounded-full overflow-hidden">
@@ -858,8 +858,7 @@ export default function ValuationTab({
                             </span>
                           </div>
                           <span className="font-bold text-emerald-700 tabular-nums text-sm">
-                            {histBenchmarkPct >= 0 ? '+' : ''}
-                            {histBenchmarkPct.toFixed(1)}%
+                            {formatPercent(histBenchmarkPct, 1, true)}
                           </span>
                         </div>
                         <div className="h-2.5 bg-gray-100 rounded-full overflow-hidden">
@@ -946,7 +945,7 @@ export default function ValuationTab({
                       {isFinancial ? (
                         <>
                           <span>
-                            Costo de Equity (Ke): <strong className="text-gray-900">{Number(simKe || baseKe).toFixed(1)}%</strong>
+                            Costo de Equity (Ke): <strong className="text-gray-900">{formatPercent(simKe || baseKe, 1)}</strong>
                           </span>
                           <span>
                             Payout: <strong className="text-gray-900">{revBenchmarks.payout_ratio_pct}%</strong>
@@ -955,13 +954,13 @@ export default function ValuationTab({
                       ) : (
                         <>
                           <span>
-                            WACC: <strong className="text-gray-900">{Number(simWacc || baseWacc).toFixed(1)}%</strong>
+                            WACC: <strong className="text-gray-900">{formatPercent(simWacc || baseWacc, 1)}</strong>
                           </span>
                           <span>
-                            Margen EBIT: <strong className="text-gray-900">{Number(simMargin || baseMargin).toFixed(1)}%</strong>
+                            Margen EBIT: <strong className="text-gray-900">{formatPercent(simMargin || baseMargin, 1)}</strong>
                           </span>
                           <span>
-                            Salida: <strong className="text-gray-900">{Number(simExitMult || baseExitMult).toFixed(1)}x</strong>
+                            Salida: <strong className="text-gray-900">{formatMultiple(simExitMult || baseExitMult, 1)}</strong>
                           </span>
                         </>
                       )}
@@ -992,7 +991,7 @@ export default function ValuationTab({
                             <div className="flex justify-between text-[11px] mb-1">
                               <span className="text-gray-600">Costo de Equity (Ke):</span>
                               <span className="font-bold text-gray-900 tabular-nums">
-                                {Number(simKe || 9.5).toFixed(1)}%
+                                {formatPercent(simKe || 9.5, 1)}
                               </span>
                             </div>
                             <input
@@ -1011,7 +1010,7 @@ export default function ValuationTab({
                               <div className="flex justify-between text-[11px] mb-0.5">
                                 <span className="text-gray-600">Tasa de Descuento (WACC):</span>
                                 <span className="font-bold text-gray-900 tabular-nums">
-                                  {Number(simWacc || 9.0).toFixed(1)}%
+                                  {formatPercent(simWacc || 9.0, 1)}
                                 </span>
                               </div>
                               <input
@@ -1029,7 +1028,7 @@ export default function ValuationTab({
                               <div className="flex justify-between text-[11px] mb-0.5">
                                 <span className="text-gray-600">Margen Operativo (EBIT):</span>
                                 <span className="font-bold text-gray-900 tabular-nums">
-                                  {Number(simMargin || 15.0).toFixed(1)}%
+                                  {formatPercent(simMargin || 15.0, 1)}
                                 </span>
                               </div>
                               <input
@@ -1047,7 +1046,7 @@ export default function ValuationTab({
                               <div className="flex justify-between text-[11px] mb-0.5">
                                 <span className="text-gray-600">Múltiplo de Salida (EV/FCF):</span>
                                 <span className="font-bold text-gray-900 tabular-nums">
-                                  {Number(simExitMult || 18.0).toFixed(1)}x
+                                  {formatMultiple(simExitMult || 18.0, 1)}
                                 </span>
                               </div>
                               <input
@@ -1253,7 +1252,7 @@ export default function ValuationTab({
                               isFavorable ? 'text-emerald-700' : 'text-[#d93025]'
                             }`}
                           >
-                            {prem > 0 ? `+${prem.toFixed(1)}%` : `${prem.toFixed(1)}%`}
+                            {formatPercent(prem, 1, true)}
                           </td>
                         );
                       })}
@@ -1415,17 +1414,17 @@ export default function ValuationTab({
                                   (c.rev_growth_pct || 0) >= 0 ? 'text-emerald-700' : 'text-[#d93025]'
                                 }`}
                               >
-                                {c.rev_growth_pct !== null ? `${c.rev_growth_pct >= 0 ? '+' : ''}${c.rev_growth_pct.toFixed(1)}%` : '-'}
+                                {c.rev_growth_pct !== null ? formatPercent(c.rev_growth_pct, 1, true) : '-'}
                               </td>
                               <td className="py-2 px-3 text-right tabular-nums font-semibold text-gray-900">
-                                {c.eps_avg !== null ? `US$ ${c.eps_avg.toFixed(2)}` : '-'}
+                                {c.eps_avg !== null ? `US$ ${formatNumber(c.eps_avg, 2)}` : '-'}
                               </td>
                               <td
                                 className={`py-2 px-3 text-right tabular-nums font-semibold ${
                                   (c.eps_growth_pct || 0) >= 0 ? 'text-emerald-700' : 'text-[#d93025]'
                                 }`}
                               >
-                                {c.eps_growth_pct !== null ? `${c.eps_growth_pct >= 0 ? '+' : ''}${c.eps_growth_pct.toFixed(1)}%` : '-'}
+                                {c.eps_growth_pct !== null ? formatPercent(c.eps_growth_pct, 1, true) : '-'}
                               </td>
                               <td className="py-2 px-3 text-right tabular-nums text-gray-500">
                                 {c.eps_analysts || c.rev_analysts || '-'}

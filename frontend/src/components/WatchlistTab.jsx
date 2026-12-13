@@ -968,24 +968,29 @@ export default function WatchlistTab({
                             )}
 
                             {/* Columna Ticker */}
-                            <td
-                              onClick={() =>
-                                onSelectCompany && onSelectCompany(item.ticker)
-                              }
-                              className="px-3.5 font-bold text-orange-600 cursor-pointer hover:underline"
-                            >
-                              {item.ticker}
+                            <td className="px-3.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSelectCompany && onSelectCompany(item.ticker)
+                                }
+                                className="font-bold text-orange-600 cursor-pointer hover:underline text-left"
+                              >
+                                {item.ticker}
+                              </button>
                             </td>
 
                             {/* Columna Empresa (nombre completo) */}
-                            <td
-                              onClick={() =>
-                                onSelectCompany && onSelectCompany(item.ticker)
-                              }
-                              title={item.name}
-                              className="px-3 text-gray-800 max-w-44 truncate cursor-pointer hover:text-orange-600"
-                            >
-                              {item.name}
+                            <td title={item.name} className="px-3 max-w-44 truncate">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSelectCompany && onSelectCompany(item.ticker)
+                                }
+                                className="text-gray-800 cursor-pointer hover:text-orange-600 text-left truncate max-w-full"
+                              >
+                                {item.name}
+                              </button>
                             </td>
 
                             {/* Columna Alertas */}

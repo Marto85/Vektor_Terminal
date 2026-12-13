@@ -1125,6 +1125,7 @@ function App() {
           <div
             className="fixed inset-0 bg-black/60 backdrop-blur-[1px]"
             onClick={() => setMobileMenuOpen(false)}
+            aria-hidden="true"
           />
           <aside className="relative w-72 max-w-[82vw] bg-[#262b36] border-r border-gray-700 flex flex-col h-full z-10 shadow-2xl">
             <div className="h-12 flex items-center justify-between px-4 border-b border-gray-700 bg-[#1f242d]">
@@ -1307,13 +1308,14 @@ function App() {
                           key={n.id}
                           className="p-3 bg-orange-50/60 hover:bg-orange-100/60 transition-colors flex items-start justify-between gap-2"
                         >
-                          <div
+                          <button
+                            type="button"
                             onClick={async () => {
                               setShowAlertsPopover(false);
                               await handleMarkNotifRead(n.id);
                               executeSearch(n.ticker, period, true);
                             }}
-                            className="flex-1 min-w-0 cursor-pointer"
+                            className="flex-1 min-w-0 cursor-pointer text-left"
                           >
                             <div className="flex items-center gap-2">
                               <span className="font-bold text-orange-600 truncate">
@@ -1327,7 +1329,7 @@ function App() {
                             <p className="text-[10px] text-gray-400 mt-0.5">
                               {n.triggered_at}
                             </p>
-                          </div>
+                          </button>
 
                           <button
                             type="button"

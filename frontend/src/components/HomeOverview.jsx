@@ -446,11 +446,12 @@ export default function HomeOverview({
           ]).map((bm) => {
             const isPos = bm.change >= 0;
             return (
-              <div
+              <button
                 key={bm.symbol}
+                type="button"
                 onClick={() => onSelectTicker(bm.symbol)}
                 title={`Abrir gráfico histórico de ${bm.symbol}`}
-                className="bg-white border border-gray-200 rounded-xl p-3 sm:p-4 shadow-2xs hover:border-orange-300 transition-colors cursor-pointer flex items-center justify-between gap-1.5"
+                className="w-full text-left bg-white border border-gray-200 rounded-xl p-3 sm:p-4 shadow-2xs hover:border-orange-300 transition-colors cursor-pointer flex items-center justify-between gap-1.5"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -487,7 +488,7 @@ export default function HomeOverview({
                 </div>
 
                 <MiniSparkline points={bm.sparkline} isPositive={isPos} />
-              </div>
+              </button>
             );
           })}
         </div>
@@ -549,10 +550,11 @@ export default function HomeOverview({
               </div>
             ) : (
               radarList.map((item) => (
-                <div
+                <button
                   key={item.ticker}
+                  type="button"
                   onClick={() => onSelectTicker(item.ticker)}
-                  className="px-4 sm:px-5 py-3 hover:bg-orange-50/50 transition-colors cursor-pointer flex items-center justify-between gap-3"
+                  className="w-full text-left px-4 sm:px-5 py-3 hover:bg-orange-50/50 transition-colors cursor-pointer flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -588,7 +590,7 @@ export default function HomeOverview({
                       </span>
                     ) : null}
                   </div>
-                </div>
+                </button>
               ))
             )}
           </div>

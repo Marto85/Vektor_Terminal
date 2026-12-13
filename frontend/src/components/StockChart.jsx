@@ -788,6 +788,7 @@ export default function StockChart({ ticker, companyName, livePrice = null }) {
       {isExpanded && (
         <div
           onClick={() => setIsExpanded(false)}
+          aria-hidden="true"
           className="fixed inset-0 bg-black/50 backdrop-blur-[1px] z-40"
         />
       )}
@@ -833,17 +834,18 @@ export default function StockChart({ ticker, companyName, livePrice = null }) {
             {showMetricDropdown && (
               <div className="absolute top-full right-0 mt-1 w-48 bg-white border border-gray-200 rounded shadow-lg py-1.5 z-50">
                 {CHART_METRICS.map((metric) => (
-                  <div
+                  <button
                     key={metric}
+                    type="button"
                     onClick={() => {
                       setSelectedMetric(metric);
                       setShowMetricDropdown(false);
                     }}
-                    className="flex justify-between items-center px-4 py-2 hover:bg-gray-50 cursor-pointer text-[13px] text-gray-800"
+                    className="w-full text-left flex justify-between items-center px-4 py-2 hover:bg-gray-50 cursor-pointer text-[13px] text-gray-800"
                   >
                     <span>{CHART_METRIC_LABELS[metric] || metric}</span>
                     {selectedMetric === metric && <Check className="w-4 h-4 text-gray-400" />}
-                  </div>
+                  </button>
                 ))}
               </div>
             )}
