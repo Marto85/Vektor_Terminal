@@ -386,21 +386,21 @@ def _translate_to_spanish(raw_text: str, ticker_upper: str) -> tuple[str, bool]:
 
     text_to_translate = clean_text[:4900] + "..." if len(clean_text) > 4900 else clean_text
 
-    # 1. Intento primario: API liviana gtx
-    try:
-        translated_gtx = _translate_gtx(text_to_translate, source="en", target="es")
-        if translated_gtx and not _looks_english(translated_gtx):
-            return translated_gtx, True
-    except Exception:
-        pass
-
-    # 2. Respaldo: GoogleTranslator (deep_translator)
+    # 1. Intento primario: GoogleTranslator (deep_translator)
     try:
         translated = GoogleTranslator(source="en", target="es").translate(text_to_translate)
         if isinstance(translated, str) and translated.strip() and not _looks_english(translated):
             return translated.strip(), True
     except Exception as e:
-        print(f"FALLBACK TRADUCCION (Google -> MyMemory) para {ticker_upper}: {e}")
+        print(f"FALLBACK TRADUCCION (Google -> gtx) para {ticker_upper}: {e}")
+
+    # 2. Respaldo rápido: API liviana gtx
+    try:
+        translated_gtx = _translate_gtx(text_to_translate, source="en", target="es")
+        if translated_gtx and not _looks_english(translated_gtx):
+            return translated_gtx, True
+    except Exception as e:
+        print(f"FALLBACK TRADUCCION (gtx -> MyMemory) para {ticker_upper}: {e}")
 
     # 2. Respaldo: MyMemoryTranslator dividido por oraciones <= 450 chars
     try:
