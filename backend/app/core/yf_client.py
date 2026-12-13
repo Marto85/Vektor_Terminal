@@ -356,14 +356,17 @@ def _translate_gtx(text: str, source: str = "en", target: str = "es") -> str:
 
     out_parts: list[str] = []
     for ch in chunks:
-        resp = requests.get(
-            "https://translate.googleapis.com/translate_a/single",
-            params={"client": "gtx", "sl": source, "tl": target, "dt": "t", "q": ch},
-            timeout=8,
+        qs = urllib.parse.urlencode(
+            {"client": "gtx", "sl": source, "tl": target, "dt": "t", "q": ch}
         )
-        if resp.status_code != 200:
-            return ""
-        data = resp.json()
+        req = urllib.request.Request(
+            f"https://translate.googleapis.com/translate_a/single?{qs}",
+            headers=WEB_HEADERS,
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            if resp.status != 200:
+                return ""
+            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
         if not isinstance(data, list) or not data or not isinstance(data[0], list):
             return ""
         seg_text = "".join(str(seg[0]) for seg in data[0] if isinstance(seg, list) and seg and seg[0])
