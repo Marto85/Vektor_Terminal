@@ -250,6 +250,7 @@ def get_argentina_real_fx_compare(
     end_date: str | None = "2007-12-10",
     fx_type: str = "oficial",
     include_us_cpi: bool = False,
+    use_congreso_ipc: bool = True,
 ):
     from app.services.argentina_service import calculate_real_fx_comparison
 
@@ -259,6 +260,7 @@ def get_argentina_real_fx_compare(
             end_date=end_date,
             fx_type=fx_type,
             include_us_cpi=include_us_cpi,
+            use_congreso_ipc=use_congreso_ipc,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

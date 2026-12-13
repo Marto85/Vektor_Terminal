@@ -81,6 +81,7 @@ export default function ArgentinaTab({ isSuperadmin = false }) {
   const [realFxEnd, setRealFxEnd] = useState("2007-12-10");
   const [realFxType, setRealFxType] = useState("oficial");
   const [realFxIncludeUs, setRealFxIncludeUs] = useState(false);
+  const [realFxUseCongreso, setRealFxUseCongreso] = useState(true);
   const [realFxData, setRealFxData] = useState(null);
   const [loadingRealFx, setLoadingRealFx] = useState(false);
   const [realFxError, setRealFxError] = useState("");
@@ -205,7 +206,8 @@ export default function ArgentinaTab({ isSuperadmin = false }) {
     sDate = realFxStart,
     eDate = realFxMode === "single" ? sDate : realFxEnd,
     fType = realFxType,
-    incUs = realFxIncludeUs
+    incUs = realFxIncludeUs,
+    useCongreso = realFxUseCongreso
   ) => {
     setLoadingRealFx(true);
     setRealFxError("");
@@ -216,6 +218,7 @@ export default function ArgentinaTab({ isSuperadmin = false }) {
           end_date: eDate || sDate,
           fx_type: fType,
           include_us_cpi: incUs,
+          use_congreso_ipc: useCongreso,
         },
       });
       setRealFxData(res.data);
@@ -824,7 +827,10 @@ export default function ArgentinaTab({ isSuperadmin = false }) {
             <div className="inline-flex w-full rounded-lg border border-gray-300 bg-white p-0.5">
               <button
                 type="button"
-                onClick={() => setRealFxMode("range")}
+                onClick={() => {
+                  setRealFxMode("range");
+                  fetchRealFxComparison(realFxStart, realFxEnd, realFxType, realFxIncludeUs, realFxUseCongreso);
+                }}
                 className={`flex-1 py-1 rounded text-xs font-semibold cursor-pointer ${
                   realFxMode === "range" ? "bg-orange-500 text-white" : "text-gray-600"
                 }`}
@@ -833,7 +839,10 @@ export default function ArgentinaTab({ isSuperadmin = false }) {
               </button>
               <button
                 type="button"
-                onClick={() => setRealFxMode("single")}
+                onClick={() => {
+                  setRealFxMode("single");
+                  fetchRealFxComparison(realFxStart, realFxStart, realFxType, realFxIncludeUs, realFxUseCongreso);
+                }}
                 className={`flex-1 py-1 rounded text-xs font-semibold cursor-pointer ${
                   realFxMode === "single" ? "bg-orange-500 text-white" : "text-gray-600"
                 }`}
@@ -852,7 +861,19 @@ export default function ArgentinaTab({ isSuperadmin = false }) {
               type="date"
               min="2002-01-01"
               value={realFxStart}
-              onChange={(e) => setRealFxStart(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setRealFxStart(next);
+                if (next && next >= "2002-01-01" && next.length === 10) {
+                  fetchRealFxComparison(
+                    next,
+                    realFxMode === "single" ? next : realFxEnd,
+                    realFxType,
+                    realFxIncludeUs,
+                    realFxUseCongreso
+                  );
+                }
+              }}
               className="w-full px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white text-xs text-gray-900"
             />
           </div>
@@ -867,7 +888,19 @@ export default function ArgentinaTab({ isSuperadmin = false }) {
                 type="date"
                 min="2002-01-01"
                 value={realFxEnd}
-                onChange={(e) => setRealFxEnd(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setRealFxEnd(next);
+                  if (next && next >= "2002-01-01" && next.length === 10) {
+                    fetchRealFxComparison(
+                      realFxStart,
+                      next,
+                      realFxType,
+                      realFxIncludeUs,
+                      realFxUseCongreso
+                    );
+                  }
+                }}
                 className="w-full px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white text-xs text-gray-900"
               />
             </div>
@@ -898,8 +931,8 @@ export default function ArgentinaTab({ isSuperadmin = false }) {
             </select>
           </div>
 
-          <div className="lg:col-span-2 flex items-center">
-            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-gray-700 cursor-pointer py-1.5">
+          <div className="lg:col-span-2 flex flex-col gap-1 justify-center">
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-gray-700 cursor-pointer">
               <input
                 type="checkbox"
                 checked={realFxIncludeUs}
@@ -910,12 +943,35 @@ export default function ArgentinaTab({ isSuperadmin = false }) {
                     realFxStart,
                     realFxMode === "single" ? realFxStart : realFxEnd,
                     realFxType,
-                    nextUs
+                    nextUs,
+                    realFxUseCongreso
                   );
                 }}
                 className="accent-orange-600"
               />
               Incluir IPC EE.UU. (bilateral)
+            </label>
+            <label
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-gray-700 cursor-pointer"
+              title="Reemplaza el IPC INDEC intervenido (2007–2015) por el empalme IPC Congreso"
+            >
+              <input
+                type="checkbox"
+                checked={realFxUseCongreso}
+                onChange={(e) => {
+                  const nextCong = e.target.checked;
+                  setRealFxUseCongreso(nextCong);
+                  fetchRealFxComparison(
+                    realFxStart,
+                    realFxMode === "single" ? realFxStart : realFxEnd,
+                    realFxType,
+                    realFxIncludeUs,
+                    nextCong
+                  );
+                }}
+                className="accent-orange-600"
+              />
+              Empalme IPC Congreso (07–15)
             </label>
           </div>
 
@@ -981,7 +1037,10 @@ export default function ArgentinaTab({ isSuperadmin = false }) {
 
               <div className="pt-3 border-t border-orange-200/70 flex items-center justify-between text-xs">
                 <div>
-                  <span className="text-gray-600">Dólar actual ({realFxData.fx_type.toUpperCase()}): </span>
+                  <span className="text-gray-600">
+                    Dólar actual ({realFxData.fx_type.toUpperCase()}
+                    {realFxData.result.current_date ? ` · ${realFxData.result.current_date}` : ""}):{" "}
+                  </span>
                   <strong className="text-gray-900 tabular-nums">
                     $ {fmtArNum(realFxData.result.current_fx, 2)}
                   </strong>

@@ -1447,11 +1447,25 @@ REAL_FX_PRESETS: list[dict[str, str]] = [
 
 _REAL_FX_CACHE: dict[str, tuple[datetime, Any]] = {}
 
+# Empalme IPC Congreso / estimaciones privadas para el período de intervención del INDEC (2007-2015)
+_CONGRESO_ANNUAL_IPC_2007_2015: dict[int, float] = {
+    2007: 25.7,
+    2008: 23.0,
+    2009: 14.9,
+    2010: 25.2,
+    2011: 22.8,
+    2012: 25.5,
+    2013: 28.3,
+    2014: 38.4,
+    2015: 27.5,
+}
 
-def _fetch_ar_inflation_index() -> dict[str, Any]:
+
+def _fetch_ar_inflation_index(use_congreso_ipc: bool = True) -> dict[str, Any]:
+    cache_key = "ar_ipc_congreso" if use_congreso_ipc else "ar_ipc_indec"
     now = datetime.now(timezone.utc)
     with _LOCK:
-        cached = _REAL_FX_CACHE.get("ar_ipc")
+        cached = _REAL_FX_CACHE.get(cache_key)
         if cached and (now - cached[0]) < timedelta(hours=1):
             return cached[1]
 
@@ -1464,6 +1478,16 @@ def _fetch_ar_inflation_index() -> dict[str, Any]:
             if dt and val is not None:
                 monthly[dt] = float(val)
 
+    if use_congreso_ipc:
+        for ym in list(monthly.keys()):
+            try:
+                yr = int(ym[:4])
+            except ValueError:
+                continue
+            if yr in _CONGRESO_ANNUAL_IPC_2007_2015:
+                ann = _CONGRESO_ANNUAL_IPC_2007_2015[yr]
+                monthly[ym] = ((1.0 + ann / 100.0) ** (1.0 / 12.0) - 1.0) * 100.0
+
     idx_map: dict[str, float] = {}
     acc = 100.0
     sorted_months = sorted(monthly.keys())
@@ -1474,7 +1498,7 @@ def _fetch_ar_inflation_index() -> dict[str, Any]:
     latest_ym = sorted_months[-1] if sorted_months else None
     res = {"index_by_ym": idx_map, "latest_ym": latest_ym, "latest_index": idx_map.get(latest_ym) if latest_ym else None}
     with _LOCK:
-        _REAL_FX_CACHE["ar_ipc"] = (now, res)
+        _REAL_FX_CACHE[cache_key] = (now, res)
     return res
 
 
@@ -1657,6 +1681,7 @@ def calculate_real_fx_comparison(
     end_date: str | None = None,
     fx_type: str = "oficial",
     include_us_cpi: bool = False,
+    use_congreso_ipc: bool = True,
 ) -> dict[str, Any]:
     s_dt = (start_date or "").strip()[:10]
     e_dt = (end_date or s_dt).strip()[:10]
@@ -1673,7 +1698,7 @@ def calculate_real_fx_comparison(
         raise ValueError("Tipo de cambio inválido. Opciones: oficial, ccl, blue.")
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        f_ar = pool.submit(_fetch_ar_inflation_index)
+        f_ar = pool.submit(_fetch_ar_inflation_index, use_congreso_ipc)
         f_fx = pool.submit(_fetch_fx_history_for_real_calc, ft)
         f_of = pool.submit(_fetch_fx_history_for_real_calc, "oficial") if ft != "oficial" else None
         f_us = pool.submit(_fetch_us_cpi_index) if include_us_cpi else None
@@ -1706,6 +1731,7 @@ def calculate_real_fx_comparison(
     return {
         "fx_type": ft,
         "include_us_cpi": include_us_cpi,
+        "use_congreso_ipc": use_congreso_ipc,
         "ipc_latest_month": ar_ipc.get("latest_ym"),
         "us_cpi_latest_month": (us_cpi or {}).get("latest_ym"),
         "query": {"start_date": s_dt, "end_date": e_dt},
