@@ -38,6 +38,7 @@ const apiClient = createdInstance || axios;
 // Rastreador global de peticiones lentas / cold-start de Render para mostrar aviso en toda la app
 const _slowSet = new Set();
 let _retryCount = 0;
+let _serverAwake = false;
 const _wakeupListeners = new Set();
 let _lastWakingState = false;
 
@@ -86,10 +87,14 @@ if (apiClient?.interceptors?.request) {
     }
     const reqId = ++_reqSeq;
     config._vektorSlowId = reqId;
-    config._vektorSlowTimer = setTimeout(() => {
-      _slowSet.add(reqId);
-      _emitWakeupState();
-    }, 7000);
+    if (!_serverAwake) {
+      config._vektorSlowTimer = setTimeout(() => {
+        if (!_serverAwake) {
+          _slowSet.add(reqId);
+          _emitWakeupState();
+        }
+      }, 7000);
+    }
     return config;
   });
 }
@@ -97,6 +102,7 @@ if (apiClient?.interceptors?.request) {
 if (apiClient?.interceptors?.response) {
   apiClient.interceptors.response.use(
     (response) => {
+      _serverAwake = true;
       _clearSlowTimer(response?.config);
       return response;
     },
@@ -105,6 +111,7 @@ if (apiClient?.interceptors?.response) {
       _clearSlowTimer(config);
 
       if (error?.response?.status === 401) {
+        _serverAwake = true;
         const url = String(config?.url || "");
         if (!url.includes("/auth/login")) {
           setStoredToken(null);
@@ -116,6 +123,9 @@ if (apiClient?.interceptors?.response) {
       const method = String(config?.method || "get").toLowerCase();
       const status = error?.response?.status;
       const isTransient = !status || status >= 502 || error?.code === "ECONNABORTED";
+      if (isTransient) {
+        _serverAwake = false;
+      }
       if (config && method === "get" && isTransient && !config._vektorRetried) {
         config._vektorRetried = true;
         _retryCount += 1;
