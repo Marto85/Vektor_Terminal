@@ -1657,6 +1657,8 @@ def post_company_filing_qa(
     import os
     from app.services.company_service import peek_company_meta
 
+    _enforce_user_rate_limit("filing_qa", _user, max_calls=10, window_seconds=60)
+
     sym = ticker.strip().upper()
     meta = peek_company_meta(sym, db) or {}
     entity_name = meta.get("entity_name") or sym

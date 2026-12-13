@@ -11,6 +11,6 @@ jobs:
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
-      - name: Ping Render /health endpoint
+      - name: Ping Render /ping endpoint
         run: |
-          curl -fsS --max-time 30 https://vektor-terminal.onrender.com/health || echo "Warming up..."
+          curl -fsS --max-time 30 https://vektor-terminal.onrender.com/ping || echo "Warming up..."

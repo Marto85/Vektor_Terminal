@@ -1813,6 +1813,7 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
         "dividend_rate": round(dividend_rate, 2),
         "payout_ratio_pct": payout_pct,
         "target_price": target_price_ws,
+        "mid_year": True,
     }
 
     financial_inputs_payload = {
