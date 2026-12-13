@@ -327,10 +327,54 @@ def _looks_english(text: str) -> bool:
     return en_hits >= 2 and en_hits > es_hits
 
 
+_HEADLINE_ES_CACHE: dict[str, str] = {}
+
+
+def _translate_gtx(text: str, source: str = "en", target: str = "es") -> str:
+    """Traduce texto usando el endpoint liviano gtx sin scraping HTML."""
+    clean = (text or "").strip()
+    if not clean:
+        return ""
+    sentences = re.split(r"(?<=[.!?])\s+", clean)
+    chunks: list[str] = []
+    cur = ""
+    for s in sentences:
+        if len(s) > 1500:
+            if cur:
+                chunks.append(cur.strip())
+                cur = ""
+            for i in range(0, len(s), 1500):
+                chunks.append(s[i : i + 1500].strip())
+        elif len(cur) + len(s) + 1 <= 1500:
+            cur = f"{cur} {s}".strip()
+        else:
+            if cur:
+                chunks.append(cur.strip())
+            cur = s.strip()
+    if cur:
+        chunks.append(cur.strip())
+
+    out_parts: list[str] = []
+    for ch in chunks:
+        resp = requests.get(
+            "https://translate.googleapis.com/translate_a/single",
+            params={"client": "gtx", "sl": source, "tl": target, "dt": "t", "q": ch},
+            timeout=8,
+        )
+        if resp.status_code != 200:
+            return ""
+        data = resp.json()
+        if not isinstance(data, list) or not data or not isinstance(data[0], list):
+            return ""
+        seg_text = "".join(str(seg[0]) for seg in data[0] if isinstance(seg, list) and seg and seg[0])
+        if seg_text.strip():
+            out_parts.append(seg_text.strip())
+    return " ".join(out_parts).strip()
+
+
 def _translate_to_spanish(raw_text: str, ticker_upper: str) -> tuple[str, bool]:
     """
-    Traduce al español usando GoogleTranslator como primario y MyMemoryTranslator
-    (en fragmentos <= 450 caracteres) como respaldo transparente.
+    Traduce al español usando gtx -> GoogleTranslator -> MyMemoryTranslator.
     Devuelve `(texto_resultante, traduccion_exitosa)`.
     """
     clean_text = raw_text.strip()
@@ -339,7 +383,15 @@ def _translate_to_spanish(raw_text: str, ticker_upper: str) -> tuple[str, bool]:
 
     text_to_translate = clean_text[:4900] + "..." if len(clean_text) > 4900 else clean_text
 
-    # 1. Intento primario: GoogleTranslator
+    # 1. Intento primario: API liviana gtx
+    try:
+        translated_gtx = _translate_gtx(text_to_translate, source="en", target="es")
+        if translated_gtx and not _looks_english(translated_gtx):
+            return translated_gtx, True
+    except Exception:
+        pass
+
+    # 2. Respaldo: GoogleTranslator (deep_translator)
     try:
         translated = GoogleTranslator(source="en", target="es").translate(text_to_translate)
         if isinstance(translated, str) and translated.strip() and not _looks_english(translated):
@@ -385,22 +437,29 @@ def _translate_to_spanish(raw_text: str, ticker_upper: str) -> tuple[str, bool]:
 
 
 def _translate_headline_es(title: str) -> str:
-    """Traduce un titular corto al español con respaldo MyMemory sin bloquear en caso de fallo."""
+    """Traduce un titular corto al español con caché en memoria y múltiples respaldos."""
     clean = title.strip()
     if not clean:
         return ""
-    try:
-        translated = GoogleTranslator(source="auto", target="es").translate(clean[:300])
-        if isinstance(translated, str) and translated.strip() and not _looks_english(translated):
-            return translated.strip()
-    except Exception:
-        pass
-    try:
-        translated_mm = MyMemoryTranslator(source="en-US", target="es-ES").translate(clean[:300])
-        if isinstance(translated_mm, str) and translated_mm.strip() and not _looks_english(translated_mm):
-            return translated_mm.strip()
-    except Exception:
-        pass
+    cached = _HEADLINE_ES_CACHE.get(clean)
+    if cached:
+        return cached
+    if len(_HEADLINE_ES_CACHE) > 1000:
+        _HEADLINE_ES_CACHE.clear()
+
+    for fn in (
+        lambda: _translate_gtx(clean[:300], source="auto", target="es"),
+        lambda: GoogleTranslator(source="auto", target="es").translate(clean[:300]),
+        lambda: MyMemoryTranslator(source="en-US", target="es-ES").translate(clean[:300]),
+    ):
+        try:
+            res = fn()
+            if isinstance(res, str) and res.strip() and not _looks_english(res):
+                out = res.strip()
+                _HEADLINE_ES_CACHE[clean] = out
+                return out
+        except Exception:
+            continue
     return clean
 
 
@@ -1943,6 +2002,11 @@ def get_company_profile(ticker_symbol: str, db: Session) -> dict:
         if raw_description:
             translated_desc, ok = _translate_to_spanish(raw_description, ticker_upper)
             persist_permanent = ok
+            if not ok:
+                wiki_desc = _fetch_wikipedia_summary_es(str(name), ticker_upper)
+                if wiki_desc:
+                    translated_desc = wiki_desc
+                    persist_permanent = True
         else:
             wiki_desc = _fetch_wikipedia_summary_es(str(name), ticker_upper)
             if wiki_desc:
