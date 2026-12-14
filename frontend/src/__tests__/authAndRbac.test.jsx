@@ -48,7 +48,7 @@ describe("Etapa 11B — Autenticación y RBAC en Frontend", () => {
     ).toBeInTheDocument();
   });
 
-  it("ejecuta login exitoso y guarda el access_token", async () => {
+  it("ejecuta login exitoso sin persistir el JWT en localStorage (cookie HttpOnly)", async () => {
     apiClient.post.mockResolvedValueOnce({
       data: {
         access_token: "jwt-token-demo",
@@ -84,7 +84,7 @@ describe("Etapa 11B — Autenticación y RBAC en Frontend", () => {
         email: "admin@vektorterminal.local",
         password: "Admin1234!",
       });
-      expect(setStoredToken).toHaveBeenCalledWith("jwt-token-demo");
+      expect(setStoredToken).toHaveBeenCalledWith(null);
     });
   });
 

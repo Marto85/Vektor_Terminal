@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 import bcrypt
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -14,6 +14,7 @@ from app.core.config import (
 from app.models.database import SessionLocal, User
 
 VALID_ROLES = ("superadmin", "advisor", "client")
+AUTH_COOKIE_NAME = "vektor_access_token"
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -88,17 +89,32 @@ def decode_access_token(token: str) -> dict:
         )
 
 
+def _extract_request_token(
+    request: Optional[Request],
+    credentials: Optional[HTTPAuthorizationCredentials],
+) -> Optional[str]:
+    if request is not None:
+        cookie_tok = request.cookies.get(AUTH_COOKIE_NAME)
+        if cookie_tok:
+            return cookie_tok
+    if credentials and credentials.scheme.lower() == "bearer":
+        return credentials.credentials
+    return None
+
+
 def get_current_user(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> User:
-    if not credentials or credentials.scheme.lower() != "bearer":
+    token = _extract_request_token(request, credentials)
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Autenticación requerida.",
         )
 
-    payload = decode_access_token(credentials.credentials)
+    payload = decode_access_token(token)
     user_id_raw = payload.get("sub")
     if not user_id_raw:
         raise HTTPException(
@@ -132,13 +148,15 @@ def get_current_user(
 
 
 def get_optional_user(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> Optional[User]:
-    """Devuelve el usuario autenticado si envía Bearer token válido, o None si es anónimo."""
-    if not credentials or credentials.scheme.lower() != "bearer":
+    """Devuelve el usuario autenticado si envía cookie HttpOnly o Bearer token válido, o None si es anónimo."""
+    token = _extract_request_token(request, credentials)
+    if not token:
         return None
-    payload = decode_access_token(credentials.credentials)
+    payload = decode_access_token(token)
     user_id_raw = payload.get("sub")
     if not user_id_raw:
         return None

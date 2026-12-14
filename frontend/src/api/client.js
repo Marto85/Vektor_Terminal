@@ -6,20 +6,12 @@ export const API_BASE_URL =
 const TOKEN_STORAGE_KEY = "vektor_access_token";
 
 export function getStoredToken() {
-  try {
-    return localStorage.getItem(TOKEN_STORAGE_KEY);
-  } catch {
-    return null;
-  }
+  return null;
 }
 
-export function setStoredToken(token) {
+export function setStoredToken() {
   try {
-    if (token) {
-      localStorage.setItem(TOKEN_STORAGE_KEY, token);
-    } else {
-      localStorage.removeItem(TOKEN_STORAGE_KEY);
-    }
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
   } catch {
     // Ignorar errores de almacenamiento en entornos restringidos
   }
@@ -30,6 +22,7 @@ const createdInstance =
     ? axios.create({
         baseURL: API_BASE_URL,
         timeout: 45000,
+        withCredentials: true,
       })
     : null;
 
@@ -80,11 +73,6 @@ let _reqSeq = 0;
 
 if (apiClient?.interceptors?.request) {
   apiClient.interceptors.request.use((config) => {
-    const token = getStoredToken();
-    if (token) {
-      config.headers = config.headers || {};
-      config.headers.Authorization = `Bearer ${token}`;
-    }
     const reqId = ++_reqSeq;
     config._vektorSlowId = reqId;
     if (!_serverAwake) {

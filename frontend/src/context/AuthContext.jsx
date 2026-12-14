@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import apiClient, { getStoredToken, setStoredToken } from "../api/client";
+import apiClient, { setStoredToken } from "../api/client";
 import { AuthContext } from "./authStore";
 
 const CACHED_USER_KEY = "vektor_cached_user_v1";
@@ -7,7 +7,6 @@ const CACHED_USER_KEY = "vektor_cached_user_v1";
 function loadCachedUser() {
   if (typeof window === "undefined") return null;
   try {
-    if (!getStoredToken()) return null;
     const raw = localStorage.getItem(CACHED_USER_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch {
@@ -77,25 +76,17 @@ export function AuthProvider({ children }) {
   );
   const [loadingAuth, setLoadingAuth] = useState(() => {
     if (initialUrlParams.oauthToken || initialUrlParams.verifyToken) return true;
-    const hasToken = Boolean(getStoredToken());
-    const hasCachedProfile = Boolean(loadCachedUser());
-    return hasToken && !hasCachedProfile;
+    return !loadCachedUser();
   });
 
   const logout = useCallback(() => {
     setStoredToken(null);
     saveCachedUser(null);
     setUser(null);
+    apiClient.post("/auth/logout").catch(() => {});
   }, []);
 
   const refreshProfile = useCallback(async () => {
-    const token = getStoredToken();
-    if (!token) {
-      saveCachedUser(null);
-      setUser(null);
-      setLoadingAuth(false);
-      return;
-    }
     try {
       const res = await apiClient.get("/auth/me");
       saveCachedUser(res.data);
@@ -118,8 +109,8 @@ export function AuthProvider({ children }) {
       apiClient
         .post("/auth/verify-email", { token: initialUrlParams.verifyToken })
         .then((res) => {
-          if (!cancelled && res.data?.access_token) {
-            setStoredToken(res.data.access_token);
+          if (!cancelled && res.data?.user) {
+            setStoredToken(null);
             saveCachedUser(res.data.user);
             setUser(res.data.user);
           }
@@ -140,17 +131,21 @@ export function AuthProvider({ children }) {
       };
     }
 
-    if (initialUrlParams.oauthToken) {
-      setStoredToken(initialUrlParams.oauthToken);
-    }
-    const token = initialUrlParams.oauthToken || getStoredToken();
-    if (!token) return;
-
     let cancelled = false;
-    apiClient
-      .get("/auth/me")
+    const reqPromise = initialUrlParams.oauthToken
+      ? apiClient
+          .post(
+            "/auth/session-cookie",
+            {},
+            { headers: { Authorization: `Bearer ${initialUrlParams.oauthToken}` } },
+          )
+          .then((res) => ({ data: res.data?.user }))
+      : apiClient.get("/auth/me");
+
+    reqPromise
       .then((res) => {
-        if (!cancelled) {
+        if (!cancelled && res.data) {
+          setStoredToken(null);
           saveCachedUser(res.data);
           setUser(res.data);
         }
@@ -188,8 +183,8 @@ export function AuthProvider({ children }) {
       email: cleanId,
       password,
     });
-    const { access_token, user: loggedUser } = res.data;
-    setStoredToken(access_token);
+    const { user: loggedUser } = res.data;
+    setStoredToken(null);
     saveCachedUser(loggedUser);
     setUser(loggedUser);
     return loggedUser;
@@ -215,8 +210,8 @@ export function AuthProvider({ children }) {
       if (res.data?.requires_email_verification) {
         return res.data;
       }
-      const { access_token, user: createdUser } = res.data;
-      setStoredToken(access_token);
+      const { user: createdUser } = res.data;
+      setStoredToken(null);
       saveCachedUser(createdUser);
       setUser(createdUser);
       return createdUser;
@@ -234,8 +229,8 @@ export function AuthProvider({ children }) {
       token,
       new_password: newPassword,
     });
-    const { access_token, user: updatedUser } = res.data;
-    setStoredToken(access_token);
+    const { user: updatedUser } = res.data;
+    setStoredToken(null);
     saveCachedUser(updatedUser);
     setUser(updatedUser);
     setPendingResetToken("");
@@ -261,9 +256,7 @@ export function AuthProvider({ children }) {
       current_password: currentPassword,
       new_password: newPassword,
     });
-    if (res.data?.access_token) {
-      setStoredToken(res.data.access_token);
-    }
+    setStoredToken(null);
     if (res.data?.user) {
       saveCachedUser(res.data.user);
       setUser(res.data.user);

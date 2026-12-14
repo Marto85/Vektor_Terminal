@@ -5,18 +5,21 @@ import time
 from typing import Annotated, Optional
 from urllib.parse import quote
 from email_validator import EmailNotValidError, validate_email
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from pydantic import AfterValidator, BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.config import (
+    ACCESS_TOKEN_EXPIRE_MINUTES,
     FRONTEND_APP_URL,
     GITHUB_CLIENT_ID,
     GOOGLE_CLIENT_ID,
+    VEKTOR_ENV,
     get_registration_mode,
 )
 from app.core.security import (
+    AUTH_COOKIE_NAME,
     create_access_token,
     get_current_user,
     get_db,
@@ -178,8 +181,32 @@ class VerifyEmailRequest(BaseModel):
     token: str = Field(..., min_length=10, max_length=200)
 
 
+def _set_auth_cookie(response: Response, token: str) -> None:
+    is_prod = VEKTOR_ENV == "production"
+    response.set_cookie(
+        key=AUTH_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        secure=is_prod,
+        samesite="lax",
+        path="/",
+        max_age=int(ACCESS_TOKEN_EXPIRE_MINUTES) * 60,
+    )
+
+
+def _clear_auth_cookie(response: Response) -> None:
+    is_prod = VEKTOR_ENV == "production"
+    response.delete_cookie(
+        key=AUTH_COOKIE_NAME,
+        httponly=True,
+        secure=is_prod,
+        samesite="lax",
+        path="/",
+    )
+
+
 @auth_router.post("/auth/login")
-def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     ident = (payload.identifier or payload.email or "").strip()
     _enforce_auth_rate_limit(request, "login", max_calls=20, window_seconds=60, subject_key=ident)
     user = authenticate_user(db, ident, payload.password)
@@ -189,6 +216,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         role=str(user.role),
         token_version=int(getattr(user, "token_version", 1) or 1),
     )
+    _set_auth_cookie(response, token)
     return {
         "access_token": token,
         "token_type": "bearer",
@@ -197,7 +225,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
 
 @auth_router.post("/auth/register")
-def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)):
+def register(payload: RegisterRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     _enforce_auth_rate_limit(request, "register", max_calls=10, window_seconds=60)
     user = register_public_user(
         db=db,
@@ -220,6 +248,7 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
         role=str(user.role),
         token_version=int(getattr(user, "token_version", 1) or 1),
     )
+    _set_auth_cookie(response, token)
     return {
         "access_token": token,
         "token_type": "bearer",
@@ -228,7 +257,7 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
 
 
 @auth_router.post("/auth/verify-email")
-def verify_email(payload: VerifyEmailRequest, request: Request, db: Session = Depends(get_db)):
+def verify_email(payload: VerifyEmailRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     _enforce_auth_rate_limit(request, "verify_email", max_calls=10, window_seconds=60)
     user = verify_registered_email(db, payload.token)
     token = create_access_token(
@@ -237,6 +266,7 @@ def verify_email(payload: VerifyEmailRequest, request: Request, db: Session = De
         role=str(user.role),
         token_version=int(getattr(user, "token_version", 1) or 1),
     )
+    _set_auth_cookie(response, token)
     return {
         "access_token": token,
         "token_type": "bearer",
@@ -251,7 +281,7 @@ def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Sessio
 
 
 @auth_router.post("/auth/reset-password")
-def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)):
+def reset_password(payload: ResetPasswordRequest, response: Response, db: Session = Depends(get_db)):
     user = confirm_password_reset(db, payload.token, payload.new_password)
     token = create_access_token(
         user_id=int(user.id),
@@ -259,6 +289,7 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
         role=str(user.role),
         token_version=int(getattr(user, "token_version", 1) or 1),
     )
+    _set_auth_cookie(response, token)
     return {
         "access_token": token,
         "token_type": "bearer",
@@ -287,6 +318,25 @@ def oauth_callback(
         return RedirectResponse(url=f"{FRONTEND_APP_URL}/?oauth_error={quote(detail, safe='')}")
 
 
+@auth_router.post("/auth/session-cookie")
+def set_session_cookie(response: Response, current_user: User = Depends(get_current_user)):
+    """Intercambia un token OAuth temporal por una cookie HttpOnly en el origen del frontend."""
+    token = create_access_token(
+        user_id=int(current_user.id),
+        email=str(current_user.email),
+        role=str(current_user.role),
+        token_version=int(getattr(current_user, "token_version", 1) or 1),
+    )
+    _set_auth_cookie(response, token)
+    return {"ok": True, "user": serialize_user(current_user)}
+
+
+@auth_router.post("/auth/logout")
+def logout_endpoint(response: Response):
+    _clear_auth_cookie(response)
+    return {"ok": True}
+
+
 @auth_router.get("/auth/me")
 def get_me(current_user: User = Depends(get_current_user)):
     return serialize_user(current_user)
@@ -295,6 +345,7 @@ def get_me(current_user: User = Depends(get_current_user)):
 @auth_router.post("/auth/change-password")
 def change_password(
     payload: ChangePasswordRequest,
+    response: Response,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -310,6 +361,7 @@ def change_password(
         role=str(updated.role),
         token_version=int(getattr(updated, "token_version", 1) or 1),
     )
+    _set_auth_cookie(response, new_token)
     return {"status": "ok", "access_token": new_token, "user": serialize_user(updated)}
 
 

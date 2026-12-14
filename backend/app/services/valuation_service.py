@@ -1667,7 +1667,9 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
     if latest_y_for_debt:
         net_claims_mm = round(
             max(get_m("Interés minoritario", latest_y_for_debt), 0.0)
-            + max(get_m("Acciones preferentes", latest_y_for_debt), 0.0),
+            + max(get_m("Acciones preferentes", latest_y_for_debt), 0.0)
+            + max(get_m("Déficit de pensiones", latest_y_for_debt), 0.0)
+            - max(get_m("Inversiones en asociadas", latest_y_for_debt), 0.0),
             2,
         )
     wacc_floor = 7.2 + crp_pct * 0.7
