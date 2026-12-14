@@ -22,7 +22,7 @@ Esta guía complementa al [Manual de Usuario](MANUAL_USUARIO.md) mostrando **qu�
   - En entornos privados con `VEKTOR_INVITE_CODE` configurado, tus invitados pueden registrarse desde la pestaña **Crear cuenta** ingresando el código de invitación; si el registro público está cerrado, solo el `superadmin` crea cuentas desde **Usuarios y Roles**.
   - Recuperar acceso mediante código temporal de 15 minutos o ingresar con Google/GitHub si OAuth está habilitado.
 - **Qué información brinda:**
-  - Estado de sesión JWT, rol asignado (`superadmin`, `advisor` o `client`) y acceso directo a cambio de clave cuando corresponde.
+  - Sesión segura mediante **cookie `HttpOnly`**, acceso con Google/GitHub OAuth 2.0, rol asignado (`superadmin`, `advisor`, `client` o `user`) y acceso directo a cambio de clave cuando corresponde.
 - **Cómo interpretarlo:**
   - `client` accede a todo el análisis fundamental, screener, modelos, watchlists y a su propia cartera; `advisor` suma la gestión de clientes asignados; `superadmin` administra usuarios y roles.
 
@@ -191,9 +191,11 @@ Esta guía complementa al [Manual de Usuario](MANUAL_USUARIO.md) mostrando **qu�
 
 ---
 
-## 13. Carteras y Clientes (CRM + PPP + TWR)
+## 13. Carteras y Clientes (Módulo Legado)
 
 ![Carteras y Clientes](images/13_carteras_crm.png)
+
+> *(Nota: esta sección fue removida de la navegación principal de la terminal para simplificar el flujo hacia análisis fundamental, valoración, gurús y mercado argentino.)*
 
 - **Qué se hace acá:**
   - Llevar el registro de operaciones (`BUY`, `SELL`, `DIVIDEND`, `DEPOSIT`, `WITHDRAWAL`) de tu propia cartera (o de clientes asignados si sos `advisor`), siempre en la **moneda base** de la cartera para mantener consistencia contable.
@@ -213,7 +215,7 @@ Esta guía complementa al [Manual de Usuario](MANUAL_USUARIO.md) mostrando **qu�
   - Monitorear en un solo tablero los tipos de cambio locales (`Mayorista`, `Oficial`, `MEP`, `CCL` en base venta homogénea), `Riesgo País`, Renta Variable USD, indicadores macro oficiales (`BCRA`, `INDEC`, `MECON`), indicadores sociales/políticos, bonos soberanos y provinciales USD, calcular el **Dólar Histórico a pesos de hoy** y leer noticias económicas/políticas.
 - **Qué información brinda:**
   - **Visor de Trayectoria Interactiva:** permite graficar cualquier tarjeta, indicador o bono en **Línea (+ SMA 20)**, **Barras** o **Velas** (diarias en bonos/renta variable y semanales en FX/Riesgo País), con comparativa dual de dos series.
-  - **Calculadora de Dólar Actual vs. Dólar Histórico:** calcula el valor equivalente en pesos del último IPC publicado para cualquier fecha o rango desde 2002, con toggle opcional **Incluir IPC EE.UU. (bilateral)** y tabla de hitos históricos (*Abril 2002*, *2003–2007*, *2018–2019*, *Diciembre 2023*).
+  - **Calculadora de Dólar Actual vs. Dólar Histórico:** calcula el valor equivalente en pesos del último IPC publicado para cualquier fecha o rango desde 2002, con **empalme IPC Congreso (2007–2015)** activo por defecto, toggle opcional **Incluir IPC EE.UU. (bilateral)**, recálculo automático y tabla de hitos históricos (*Abril 2002*, *2003–2007*, *2018–2019*, *Diciembre 2023*).
   - **Bonos Soberanos y Provinciales USD:** tabla con **Cupón vigente** (incluyendo *step-ups*), **Paridad real (%)**, **TIR (%)** y **Duration modificada**, más acceso directo a velas históricas.
 - **Cómo interpretarlo:**
   - Usá la **comparativa dual** para contrastar por ejemplo *Riesgo País* vs. *Dólar CCL* o *Pobreza INDEC* vs. *ICG UTDT*, y la calculadora de **Dólar Real Histórico** (con y sin IPC EE.UU.) para evaluar si el tipo de cambio actual está atrasado o competitivo frente a ciclos históricos argentinos.

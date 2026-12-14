@@ -13,9 +13,9 @@
 - Al ingresar por primera vez sin sesión activa, la plataforma presenta una **página de bienvenida** con el resumen de funcionalidades, recorrido visual interactivo y accesos directos a **Iniciar Sesión** y **Crear Cuenta**.
 
 ### Inicio de Sesión
-- Podés ingresar escribiendo tu **nombre de usuario** o tu **correo electrónico** junto con tu contraseña.
-- También podés acceder con un clic mediante tu cuenta de **Google** o **GitHub** (OAuth 2.0 activo en producción).
-- *(Nota operativa: el servidor cuenta con monitoreo keep-alive en franja `07:00–22:50 ART`; fuera de ese horario, si estuvo inactivo más de 15 minutos, el primer inicio de sesión puede demorar entre 30 y 50 segundos mientras despierta el backend).*
+- Podés ingresar escribiendo tu **nombre de usuario** o tu **correo electrónico** junto con tu contraseña (la sesión se mantiene segura mediante **cookie `HttpOnly`**).
+- También podés acceder con un clic mediante tu cuenta de **Google** o **GitHub** (OAuth 2.0 activo en producción con alta automática como usuario `client` si es tu primer ingreso).
+- *(Nota operativa: el servidor cuenta con monitoreo keep-alive en franja `07:00–22:50 ART`; fuera de ese horario, si estuvo inactivo más de 15 minutos, el primer inicio de sesión puede demorar unos segundos mientras despierta el backend).*
 
 ### Crear Cuenta (Registro por Invitación o Desarrollo)
 - En entornos de producción privados, el auto-registro puede estar **cerrado** (solo un `superadmin` crea cuentas desde **Usuarios y Roles**) o habilitado mediante un **código de invitación** (`VEKTOR_INVITE_CODE`).
@@ -44,7 +44,7 @@
 3. **Glosario interactivo (`i`):** en cualquier tabla o panel donde aparezca el ícono de información junto a una métrica, hacé clic para abrir el panel lateral con su definición, fórmula, criterios de interpretación y rangos de referencia.
 
 ### Navegación en Teléfonos
-- **Menú y Barra Inferior Táctil:** al abrir el enlace de **VektorTerminal** desde un teléfono (`< 768px`), la barra lateral fija se reemplaza por un menú desplegable (**botón de menú** arriba a la izquierda) y una **barra inferior fija de acceso rápido** (*Inicio*, *Carteras*, *Tablero/Comparar*, *Empresa activa* y *Más*).
+- **Menú y Barra Inferior Táctil:** al abrir el enlace de **VektorTerminal** desde un teléfono (`< 768px`), la barra lateral fija se reemplaza por un menú desplegable (**botón de menú** arriba a la izquierda) y una **barra inferior fija de acceso rápido** (*Inicio*, *Listas*, *Empresa activa* y *Más*). Al tocar cualquier sección de la barra lateral, la vista vuelve automáticamente al inicio superior de esa sección.
 - **Tablas Adaptativas:** las tablas contables mantienen fija la columna de métricas (`sticky`) mientras deslizás horizontalmente los ejercicios anuales o trimestrales.
 
 ### Cómo Instalar VektorTerminal en el Celular (App Local / PWA)
@@ -107,7 +107,7 @@ Unifica en una sola vista todas las herramientas de valuación en tres subpesta�
 2. **Modelos (DCF Inverso, DCF 2 Etapas y Excess Return):**
    - **DCF Inverso (Expectations Investing):** calcula la tasa de crecimiento implícita en la cotización actual del mercado a 5 y 10 años.
    - **Simulador de Valor Intrínseco:**
-     - *Empresas Estándar:* **DCF en 2 Etapas** (motor unificado en backend con ΔNWC sectorial, fade de crecimiento en años 4–5 y prima por riesgo país editable) con triangulación simultánea por **Perpetuidad de Gordon** y **Múltiplo de Salida**.
+     - *Empresas Estándar:* **DCF en 2 Etapas** (motor unificado en backend con convención **`mid_year=True`**, ΔNWC sectorial, fade de crecimiento en años 4–5, prima por riesgo país editable y puente de valor con interés minoritario, acciones preferentes, déficit de pensiones e inversiones en asociadas) con triangulación simultánea por **Perpetuidad de Gordon** y **Múltiplo de Salida**.
      - *Bancos y Financieras:* **Modelo Excess Return** basado en ROE esperado, Costo de Equity (`Ke`), *Payout Ratio* y múltiplo de salida **P/TBV**.
 3. **Competidores:**
    - Compara automáticamente la empresa activa contra sus pares directos del sector, mostrando **Promedio**, **Mediana** y la **Prima / (Descuento)** porcentual de la empresa analizada frente a la mediana del grupo.
@@ -147,7 +147,7 @@ Buscador cuantitativo sobre un universo curado de emisores globales y ADRs:
 ### K. Argentina (Mercado, Deuda, Macro y Coyuntura)
 - **Tablero Cambiario, Riesgo País y Renta Variable USD:** cotizaciones en base venta homogénea (`Mayorista A3500`, `Oficial Minorista`, `MEP`, `CCL`) con brechas y canje, `Riesgo País (EMBI+)` y `S&P Merval en USD (CCL)` (con fallback automático al ETF `ARGT`).
 - **Visor de Trayectoria Interactiva:** al hacer clic en cualquier tarjeta FX, Riesgo País, Merval/ARGT, indicador macro, social o bono, podés analizar su evolución histórica (`3M` a `MAX`) en **Línea de Tendencia (+ SMA 20)**, **Barras** o **Velas Japonesas** (diarias en bonos/renta variable y semanales en FX/Riesgo País), además de superponer una **segunda serie para comparativa dual**.
-- **Dólar Actual vs. Dólar Histórico (a pesos de hoy):** calculadora por fecha puntual o rango promedio (`Oficial` desde 2002, `Blue` desde 2011, `CCL` desde 2013) que actualiza el dólar histórico usando el IPC acumulado de Argentina hasta el último mes publicado, con toggle opcional para incluir inflación de EE.UU. (**Real Bilateral**), hitos prearmados (*Abril 2002*, *Néstor Kirchner 2003–2007*, *2018–2019*, *Diciembre 2023*) y gráfico histórico desde 2002.
+- **Dólar Actual vs. Dólar Histórico (a pesos de hoy):** calculadora por fecha puntual o rango promedio (`Oficial` desde 2002, `Blue` desde 2011, `CCL` desde 2013) que actualiza el dólar histórico usando el IPC acumulado de Argentina hasta el último mes publicado, con **empalme IPC Congreso (2007–2015)** activo por defecto (desactivable para comparar contra el INDEC crudo), toggle opcional para incluir inflación de EE.UU. (**Real Bilateral**), recálculo automático al cambiar modo o fecha, hitos prearmados (*Abril 2002*, *Néstor Kirchner 2003–2007*, *2018–2019*, *Diciembre 2023*) y gráfico histórico desde 2002.
 - **Macroeconomía Oficial (BCRA · INDEC · MECON):** seguimiento en vivo con trayectoria de `IPC Mensual`, `IPC Interanual`, `Actividad (EMAE)`, `Reservas Internacionales`, `Base Monetaria`, `Tasa de Referencia`, `Resultado Primario SPN` y `Balanza Comercial`.
 - **Termómetro Social y Político:** evolución histórica de `Pobreza (INDEC EPH)`, `Indigencia (INDEC EPH)`, `Pobreza (ODSA · UCA)` e `ICG (Universidad Torcuato Di Tella)`, con etiqueta de antigüedad y edición persistente en base de datos para usuarios `superadmin` (`Editar / Cargar dato`).
 - **Bonos Soberanos y Provinciales en USD:** cotización en USD cada 100 VN para Globales (`GD29–GD46`), Bonares (`AL29–AL41`) y Provinciales (`BA37D`, `BDC28`, `CO26D`, `PMM29`, `NQN30`, `SF27D`), con cálculo contractual de **Cupón vigente** (incluyendo *step-ups*), **Paridad real (%)**, **TIR (%)** y **Duration modificada**.
