@@ -142,6 +142,11 @@ export function AuthProvider({ children }) {
           .then((res) => ({ data: res.data?.user }))
       : apiClient.get("/auth/me");
 
+    if (!reqPromise || typeof reqPromise.then !== "function") {
+      setLoadingAuth(false);
+      return;
+    }
+
     reqPromise
       .then((res) => {
         if (!cancelled && res.data) {
