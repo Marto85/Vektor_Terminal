@@ -12,23 +12,10 @@ import {
   Minus,
 } from "lucide-react";
 import apiClient from "../api/client";
-
-function formatUsdCompact(val) {
-  if (val === null || val === undefined || Number.isNaN(Number(val))) return "-";
-  const num = Number(val);
-  const abs = Math.abs(num);
-  const sign = num < 0 ? "-" : "";
-  if (abs >= 1e9) return `${sign}US$ ${(abs / 1e9).toFixed(2)} B`;
-  if (abs >= 1e6) return `${sign}US$ ${(abs / 1e6).toFixed(2)} MM`;
-  if (abs >= 1e3) return `${sign}US$ ${(abs / 1e3).toFixed(1)} K`;
-  return `${sign}US$ ${abs.toFixed(0)}`;
-}
+import { formatNumber, formatPercent, formatUsdCompact } from "../utils/format";
 
 function formatShares(val) {
-  if (val === null || val === undefined || Number.isNaN(Number(val))) return "-";
-  return new Intl.NumberFormat("es-AR", {
-    maximumFractionDigits: 0,
-  }).format(Number(val));
+  return formatNumber(val, 0);
 }
 
 const ACTION_BADGE = {
@@ -232,7 +219,7 @@ export default function GuruDetailView({ cik, onBack, onSelectTicker }) {
                   }`}
                 >
                   {qoqPct >= 0 ? "+" : ""}
-                  {qoqPct.toFixed(1)}% QoQ
+                  {formatPercent(qoqPct, 1, true)} QoQ
                 </span>
               );
             })()}
@@ -376,8 +363,8 @@ export default function GuruDetailView({ cik, onBack, onSelectTicker }) {
                       </td>
                       <td className="py-2.5 px-3 text-right tabular-nums font-semibold text-gray-900">
                         {r.action === "exit"
-                          ? `0,00% (ant. ${Number(r.prev_weight_pct || 0).toFixed(2)}%)`
-                          : `${Number(r.weight_pct || 0).toFixed(2)}%`}
+                          ? `0,00% (ant. ${formatPercent(r.prev_weight_pct || 0, 2)})`
+                          : formatPercent(r.weight_pct || 0, 2)}
                       </td>
                       <td className="py-2.5 px-3 text-right tabular-nums font-medium text-gray-800">
                         {r.action === "exit"
@@ -386,11 +373,11 @@ export default function GuruDetailView({ cik, onBack, onSelectTicker }) {
                       </td>
                       <td className="py-2.5 px-3 text-right tabular-nums text-gray-600">
                         {r.action !== "exit" && r.shares > 0 && r.value_usd > 0
-                          ? `US$ ${(r.value_usd / r.shares).toFixed(2)}`
+                          ? `US$ ${formatNumber(r.value_usd / r.shares, 2)}`
                           : "-"}
                       </td>
                       <td className="py-2.5 px-3 text-right tabular-nums text-gray-600">
-                        {r.shares_out_pct != null ? `${Number(r.shares_out_pct).toFixed(2)}%` : "-"}
+                        {r.shares_out_pct != null ? formatPercent(r.shares_out_pct, 2) : "-"}
                       </td>
                       <td className="py-2.5 px-3 text-right tabular-nums text-gray-700">
                         {r.action === "exit"
@@ -409,7 +396,7 @@ export default function GuruDetailView({ cik, onBack, onSelectTicker }) {
                         {r.shares_delta > 0 ? "+" : ""}
                         {formatShares(r.shares_delta)}
                         {r.shares_delta_pct !== null && r.shares_delta_pct !== undefined
-                          ? ` (${r.shares_delta_pct > 0 ? "+" : ""}${r.shares_delta_pct.toFixed(1)}%)`
+                          ? ` (${formatPercent(r.shares_delta_pct, 1, true)})`
                           : ""}
                       </td>
                       <td className="py-2.5 px-3">

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import apiClient from "../api/client";
+import { formatNumber, formatPercent } from "../utils/format";
 import {
   ResponsiveContainer,
   PieChart,
@@ -473,7 +474,7 @@ export default function InvestmentThesisTab({
                     }`}
                   >
                     {(valBridge.upside_mid_pct || 0) >= 0 ? "+" : ""}
-                    {(valBridge.upside_mid_pct || 0).toFixed(1)}%
+                    {formatPercent(valBridge.upside_mid_pct || 0, 1)}
                   </span>
                 </div>
               </div>
@@ -670,7 +671,7 @@ export default function InvestmentThesisTab({
                             ))}
                           </Pie>
                           <Tooltip
-                            formatter={(val) => `${Number(val).toFixed(1)}%`}
+                            formatter={(val) => formatPercent(val, 1)}
                           />
                         </PieChart>
                       </ResponsiveContainer>
@@ -799,12 +800,12 @@ export default function InvestmentThesisTab({
                           </td>
                           <td className="py-2 px-3 tabular-nums font-bold text-gray-900">
                             {typeof m.ltm === "number"
-                              ? `${m.ltm.toFixed(1)}${m.suffix}`
+                              ? `${formatNumber(m.ltm, 1)}${m.suffix}`
                               : "-"}
                           </td>
                           <td className="py-2 px-3 tabular-nums text-gray-600">
                             {typeof m.med_5y === "number"
-                              ? `${m.med_5y.toFixed(1)}${m.suffix}`
+                              ? `${formatNumber(m.med_5y, 1)}${m.suffix}`
                               : "-"}
                           </td>
                           <td
@@ -876,7 +877,7 @@ export default function InvestmentThesisTab({
                               ))}
                             </Pie>
                             <Tooltip
-                              formatter={(val) => `${Number(val).toFixed(1)}%`}
+                              formatter={(val) => formatPercent(val, 1)}
                             />
                           </PieChart>
                         </ResponsiveContainer>
@@ -1019,12 +1020,12 @@ export default function InvestmentThesisTab({
                               </td>
                               <td className="py-1.5 px-3 tabular-nums font-bold text-gray-900">
                                 {typeof m.ltm === "number"
-                                  ? `${m.ltm.toFixed(1)}${m.suffix}`
+                                  ? `${formatNumber(m.ltm, 1)}${m.suffix}`
                                   : "-"}
                               </td>
                               <td className="py-1.5 px-3 tabular-nums text-gray-600">
                                 {typeof m.med_5y === "number"
-                                  ? `${m.med_5y.toFixed(1)}${m.suffix}`
+                                  ? `${formatNumber(m.med_5y, 1)}${m.suffix}`
                                   : "-"}
                               </td>
                               <td
@@ -1077,7 +1078,7 @@ export default function InvestmentThesisTab({
                           </span>
                           <p className="text-sm font-extrabold text-gray-900 mt-0.5">
                             {kpis.altman_z !== null
-                              ? `${Number(kpis.altman_z).toFixed(2)} (${kpis.altman_zone || "Zona"})`
+                              ? `${formatNumber(kpis.altman_z, 2)} (${kpis.altman_zone || "Zona"})`
                               : "N/A Sector"}
                           </p>
                         </div>
@@ -1126,7 +1127,7 @@ export default function InvestmentThesisTab({
                       <Tooltip
                         formatter={(val, name) =>
                           String(name).includes("%")
-                            ? `${Number(val).toFixed(1)}%`
+                            ? formatPercent(val, 1)
                             : `US$ ${Number(val).toLocaleString("es-AR")} MM`
                         }
                       />
@@ -1220,7 +1221,7 @@ export default function InvestmentThesisTab({
                             }
                           >
                             {(valBridge.upside_mid_pct || 0) >= 0 ? "+" : ""}
-                            {(valBridge.upside_mid_pct || 0).toFixed(1)}%
+                            {formatPercent(valBridge.upside_mid_pct || 0, 1)}
                           </strong>
                         </span>
                       </div>

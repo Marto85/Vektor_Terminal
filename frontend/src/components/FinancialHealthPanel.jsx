@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import apiClient from "../api/client";
+import { formatMultiple, formatNumber, formatPercent } from "../utils/format";
 import {
   ShieldCheck,
   AlertTriangle,
@@ -47,9 +48,7 @@ function criterionDotStyle(status, applicable) {
 }
 
 function formatSignedPct(val) {
-  if (val === null || val === undefined || Number.isNaN(Number(val))) return "N/A";
-  const num = Number(val);
-  return `${num >= 0 ? "+" : ""}${num.toFixed(1)}%`;
+  return formatPercent(val, 1, true, "N/A");
 }
 
 export default function FinancialHealthPanel({ ticker, onOpenInfo }) {
@@ -401,7 +400,7 @@ export default function FinancialHealthPanel({ ticker, onOpenInfo }) {
                       Z-Score Original {!preferDoublePrime && "★"}
                     </p>
                     <p className="text-lg font-extrabold text-gray-900 mt-0.5">
-                      {altman.z_original.score.toFixed(2)}
+                      {formatNumber(altman.z_original.score, 2)}
                     </p>
                     <p className="text-[10px] text-gray-600 mt-0.5">
                       {altman.z_original.zone}
@@ -419,7 +418,7 @@ export default function FinancialHealthPanel({ ticker, onOpenInfo }) {
                       Z''-Score Servicios {preferDoublePrime && "★"}
                     </p>
                     <p className="text-lg font-extrabold text-gray-900 mt-0.5">
-                      {altman.z_double_prime.score.toFixed(2)}
+                      {formatNumber(altman.z_double_prime.score, 2)}
                     </p>
                     <p className="text-[10px] text-gray-600 mt-0.5">
                       {altman.z_double_prime.zone}
@@ -475,7 +474,7 @@ export default function FinancialHealthPanel({ ticker, onOpenInfo }) {
                 )}
               </div>
               <span className="px-2 py-0.5 rounded bg-orange-50 border border-orange-200 text-orange-800 text-[11px] font-bold">
-                ROE {dupont.roe_pct.toFixed(2)}%
+                ROE {formatPercent(dupont.roe_pct, 2)}
               </span>
             </div>
 
@@ -488,19 +487,19 @@ export default function FinancialHealthPanel({ ticker, onOpenInfo }) {
                   <div>
                     <p className="text-[10px] text-gray-500">Margen Neto</p>
                     <p className="font-bold text-gray-900">
-                      {dupont.three_factor.net_margin_pct.toFixed(2)}%
+                      {formatPercent(dupont.three_factor.net_margin_pct, 2)}
                     </p>
                   </div>
                   <div>
                     <p className="text-[10px] text-gray-500">Rot. Activos</p>
                     <p className="font-bold text-gray-900">
-                      {dupont.three_factor.asset_turnover.toFixed(2)}x
+                      {formatMultiple(dupont.three_factor.asset_turnover, 2)}
                     </p>
                   </div>
                   <div>
                     <p className="text-[10px] text-gray-500">Apalancamiento</p>
                     <p className="font-bold text-gray-900">
-                      {dupont.three_factor.equity_multiplier.toFixed(2)}x
+                      {formatMultiple(dupont.three_factor.equity_multiplier, 2)}
                     </p>
                   </div>
                 </div>
@@ -516,7 +515,7 @@ export default function FinancialHealthPanel({ ticker, onOpenInfo }) {
                       Carga Fiscal (Net Income / EBT):
                     </span>
                     <span className="font-semibold text-gray-900">
-                      {dupont.five_factor.tax_burden.toFixed(2)}x
+                      {formatMultiple(dupont.five_factor.tax_burden, 2)}
                     </span>
                   </div>
                   <div className="flex justify-between">
@@ -524,7 +523,7 @@ export default function FinancialHealthPanel({ ticker, onOpenInfo }) {
                       Carga de Intereses (EBT / EBIT):
                     </span>
                     <span className="font-semibold text-gray-900">
-                      {dupont.five_factor.interest_burden.toFixed(2)}x
+                      {formatMultiple(dupont.five_factor.interest_burden, 2)}
                     </span>
                   </div>
                   <div className="flex justify-between">
@@ -532,7 +531,7 @@ export default function FinancialHealthPanel({ ticker, onOpenInfo }) {
                       Margen Operativo (EBIT / Ventas):
                     </span>
                     <span className="font-semibold text-gray-900">
-                      {dupont.five_factor.ebit_margin_pct.toFixed(2)}%
+                      {formatPercent(dupont.five_factor.ebit_margin_pct, 2)}
                     </span>
                   </div>
                 </div>
@@ -557,7 +556,7 @@ export default function FinancialHealthPanel({ ticker, onOpenInfo }) {
                   ROIIC & Tasa de Reinversión
                 </h4>
                 <span className="px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-800 text-[11px] font-bold">
-                  ROIC {capital_allocation.roic_pct.toFixed(1)}%
+                  ROIC {formatPercent(capital_allocation.roic_pct, 1)}
                 </span>
               </div>
 
@@ -568,13 +567,13 @@ export default function FinancialHealthPanel({ ticker, onOpenInfo }) {
                   </p>
                   <p className="text-lg font-extrabold text-gray-900 mt-0.5">
                     {capital_allocation.roiic_multi_pct !== null
-                      ? `${capital_allocation.roiic_multi_pct.toFixed(1)}%`
+                      ? formatPercent(capital_allocation.roiic_multi_pct, 1)
                       : "N/A"}
                   </p>
                   <p className="text-[10px] text-gray-500 mt-0.5">
                     1Y:{" "}
                     {capital_allocation.roiic_1y_pct !== null
-                      ? `${capital_allocation.roiic_1y_pct.toFixed(1)}%`
+                      ? formatPercent(capital_allocation.roiic_1y_pct, 1)
                       : "ΔIC ≤ 0"}
                   </p>
                 </div>
@@ -584,10 +583,10 @@ export default function FinancialHealthPanel({ ticker, onOpenInfo }) {
                     Reinvestment Rate
                   </p>
                   <p className="text-lg font-extrabold text-gray-900 mt-0.5">
-                    {capital_allocation.reinvestment_rate_pct.toFixed(1)}%
+                    {formatPercent(capital_allocation.reinvestment_rate_pct, 1)}
                   </p>
                   <p className="text-[10px] text-gray-500 mt-0.5">
-                    Crec. intrínseco: {capital_allocation.intrinsic_growth_pct.toFixed(1)}%
+                    Crec. intrínseco: {formatPercent(capital_allocation.intrinsic_growth_pct, 1)}
                   </p>
                 </div>
               </div>
@@ -611,7 +610,7 @@ export default function FinancialHealthPanel({ ticker, onOpenInfo }) {
                     true
                   )}`}
                 >
-                  SBC / FCF: {capital_allocation.sbc_to_fcf_pct.toFixed(1)}%
+                  SBC / FCF: {formatPercent(capital_allocation.sbc_to_fcf_pct, 1)}
                 </span>
               </div>
 
@@ -696,7 +695,7 @@ export default function FinancialHealthPanel({ ticker, onOpenInfo }) {
               </div>
 
               <p className="mt-2.5 p-2.5 rounded-lg bg-gray-50 border border-gray-200 text-[11px] text-gray-600 leading-relaxed">
-                Dividendo: {capital_allocation.tsr_bridge.dividend_yield_pct.toFixed(1)}% ·
+                Dividendo: {formatPercent(capital_allocation.tsr_bridge.dividend_yield_pct, 1)} ·
                 Recompra neta: {formatSignedPct(capital_allocation.tsr_bridge.net_buyback_yield_pct)} anual.
               </p>
             </div>
@@ -785,7 +784,7 @@ export default function FinancialHealthPanel({ ticker, onOpenInfo }) {
                   <span className="text-gray-700">{comp.label}</span>
                 </div>
                 <span className="font-bold text-gray-900 tabular-nums">
-                  {comp.value.toFixed(3)}
+                  {formatNumber(comp.value, 3)}
                 </span>
               </div>
             ))}

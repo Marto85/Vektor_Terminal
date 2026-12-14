@@ -1,4 +1,5 @@
 import { Info, TrendingUp, TrendingDown } from "lucide-react";
+import { formatNumber, formatPercent } from "../utils/format";
 
 function extractPeriodKeys(rows) {
   if (!Array.isArray(rows) || rows.length === 0) return [];
@@ -170,7 +171,7 @@ export default function FinancialsQuickCards({
         value: fmtMoney(revCurr),
         sub:
           revGrowth !== null
-            ? `${revGrowth >= 0 ? "+" : ""}${revGrowth.toFixed(1)}% ${compLabel}`
+            ? `${formatPercent(revGrowth, 1, true)} ${compLabel}`
             : "Sin período previo",
         trend: revGrowth,
         glossaryKey: "Ingresos Totales",
@@ -181,7 +182,7 @@ export default function FinancialsQuickCards({
         sub: isFinancialSector
           ? "No aplica margen bruto industrial"
           : gmDelta !== null
-            ? `${gmDelta >= 0 ? "+" : ""}${gmDelta.toFixed(1)} pp ${compLabel} · ${fmtMoney(gpCurr)}`
+            ? `${gmDelta >= 0 ? "+" : ""}${formatNumber(gmDelta, 1)} pp ${compLabel} · ${fmtMoney(gpCurr)}`
             : fmtMoney(gpCurr),
         trend: isFinancialSector ? null : gmDelta,
         glossaryKey: "Margen bruto LTM",
@@ -191,7 +192,7 @@ export default function FinancialsQuickCards({
         value: fmtPct(omCurr),
         sub:
           omDelta !== null
-            ? `${omDelta >= 0 ? "+" : ""}${omDelta.toFixed(1)} pp ${compLabel} · ${fmtMoney(ebitCurr)}`
+            ? `${omDelta >= 0 ? "+" : ""}${formatNumber(omDelta, 1)} pp ${compLabel} · ${fmtMoney(ebitCurr)}`
             : fmtMoney(ebitCurr),
         trend: omDelta,
         glossaryKey: "Margen EBIT LTM",
@@ -199,7 +200,7 @@ export default function FinancialsQuickCards({
       {
         title: `Beneficio Neto (${currP})`,
         value: fmtMoney(niCurr),
-        sub: `Margen neto ${fmtPct(nmCurr)}${niGrowth !== null ? ` (${niGrowth >= 0 ? "+" : ""}${niGrowth.toFixed(1)}%)` : ""}`,
+        sub: `Margen neto ${fmtPct(nmCurr)}${niGrowth !== null ? ` (${formatPercent(niGrowth, 1, true)})` : ""}`,
         trend: niGrowth,
         glossaryKey: "Margen neto LTM",
       },
@@ -276,7 +277,7 @@ export default function FinancialsQuickCards({
         value: fmtMoney(eqCurr),
         sub:
           eqGrowth !== null
-            ? `${eqGrowth >= 0 ? "+" : ""}${eqGrowth.toFixed(1)}% ${compLabel}`
+            ? `${formatPercent(eqGrowth, 1, true)} ${compLabel}`
             : "Capital contable de accionistas",
         trend: eqGrowth,
         glossaryKey: "Patrimonio Neto (Book Value)",
@@ -341,7 +342,7 @@ export default function FinancialsQuickCards({
         value: fmtMoney(cfoCurr),
         sub:
           cfoGrowth !== null
-            ? `${cfoGrowth >= 0 ? "+" : ""}${cfoGrowth.toFixed(1)}% ${compLabel}`
+            ? `${formatPercent(cfoGrowth, 1, true)} ${compLabel}`
             : "Caja generada por la operación",
         trend: cfoGrowth,
         glossaryKey: "Efectivo de Operaciones (CFO)",
@@ -351,7 +352,7 @@ export default function FinancialsQuickCards({
         value: fmtMoney(capexAbs),
         sub:
           capexIntensity !== null
-            ? `${capexIntensity.toFixed(1)}% sobre ingresos totales`
+            ? `${formatPercent(capexIntensity, 1)} sobre ingresos totales`
             : "Inversión en activos fijos",
         trend: null,
         glossaryKey: "Gastos de capital (CapEx)",
@@ -359,7 +360,7 @@ export default function FinancialsQuickCards({
       {
         title: `Flujo de Caja Libre (${currP})`,
         value: fmtMoney(fcfCurr),
-        sub: `Margen FCF ${fmtPct(fcfMargin)}${fcfGrowth !== null ? ` (${fcfGrowth >= 0 ? "+" : ""}${fcfGrowth.toFixed(1)}%)` : ""}`,
+        sub: `Margen FCF ${fmtPct(fcfMargin)}${fcfGrowth !== null ? ` (${formatPercent(fcfGrowth, 1, true)})` : ""}`,
         trend: fcfCurr !== null && fcfCurr < 0 ? -1 : fcfGrowth,
         glossaryKey: "Flujo de caja libre (FCF)",
       },
@@ -422,7 +423,7 @@ export default function FinancialsQuickCards({
         value: isFinancialSector
           ? "N/A (Banco)"
           : cccCurr !== null && cccCurr !== 0
-            ? `${cccCurr.toFixed(0)} días`
+            ? `${formatNumber(cccCurr, 0)} días`
             : "-",
         sub: isFinancialSector
           ? "No aplica ciclo de inventarios/cuentas"
