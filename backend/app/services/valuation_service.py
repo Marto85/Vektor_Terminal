@@ -1808,6 +1808,7 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
         "margin_reversion_note": margin_reversion_note,
         "nwc_pct_of_delta_rev": nwc_pct_of_delta_rev,
         "tax_rate_pct": audit["tax_rate_pct"],
+        "target_tax_rate_pct": 24.0,
         "da_sales_pct": da_sales_pct,
         "capex_expansion_pct": audit["capex_current_pct"],
         "capex_maintenance_pct": audit["capex_maint_pct"],

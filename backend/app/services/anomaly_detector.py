@@ -706,11 +706,11 @@ def detect_anomalies(
                 title="Alta Compensación Basada en Acciones (SBC)",
                 detail=(
                     f"La SBC asciende a US$ {sbc_curr:,.2f} MM ({(sbc_curr / cfo_curr) * 100:.1f}% del CFO). "
-                    f"El FCF ex-SBC sería US$ {fcf_ex_sbc:,.2f} MM."
+                    f"El FCF ex-SBC sería US$ {fcf_ex_sbc:,.2f} MM (alerta informativa: el EBIT GAAP base del DCF ya descuenta la SBC)."
                 ),
                 evidence={"sbc_mm": round(sbc_curr, 2), "sbc_pct_cfo": round(sbc_curr / cfo_curr * 100.0, 1)},
-                adjustment={"param": "sbc_deduction_mm", "from": 0.0, "to": round(sbc_curr, 2)},
-                impact_mm=-sbc_curr,
+                adjustment=None,
+                impact_mm=0.0,
                 confidence="high",
                 enabled=False,
             )

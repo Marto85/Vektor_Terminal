@@ -429,14 +429,22 @@ function analyzeChartismMode(candles, pivots, volInfo) {
     const [ls, head, rs] = last3Highs;
     const shoulderDiff = Math.abs(ls.price - rs.price) / Math.max(ls.price, 0.01);
     if (head.price > ls.price * 1.015 && head.price > rs.price * 1.015 && shoulderDiff <= 0.06) {
-      patternNote = ` Figura detectada: posible Hombro-Cabeza-Hombro (HCH) bajista con cabeza en $${head.price.toFixed(2)}.`;
+      const neckline = recentLows.length
+        ? Math.min(...recentLows.map((p) => p.price))
+        : Math.min(ls.price, rs.price) * 0.98;
+      const measuredTarget = Math.max(0.01, neckline - (head.price - neckline));
+      patternNote = ` Figura detectada: posible Hombro-Cabeza-Hombro (HCH) bajista con cabeza en $${head.price.toFixed(2)} (objetivo medido ~$${measuredTarget.toFixed(2)}).`;
     }
   }
   if (!patternNote && last3Lows.length === 3) {
     const [ls, head, rs] = last3Lows;
     const shoulderDiff = Math.abs(ls.price - rs.price) / Math.max(ls.price, 0.01);
     if (head.price < ls.price * 0.985 && head.price < rs.price * 0.985 && shoulderDiff <= 0.06) {
-      patternNote = ` Figura detectada: posible Hombro-Cabeza-Hombro Invertido (HCHi) alcista con cabeza en $${head.price.toFixed(2)}.`;
+      const neckline = recentHighs.length
+        ? Math.max(...recentHighs.map((p) => p.price))
+        : Math.max(ls.price, rs.price) * 1.02;
+      const measuredTarget = neckline + (neckline - head.price);
+      patternNote = ` Figura detectada: posible Hombro-Cabeza-Hombro Invertido (HCHi) alcista con cabeza en $${head.price.toFixed(2)} (objetivo medido ~$${measuredTarget.toFixed(2)}).`;
     }
   }
 
@@ -447,15 +455,28 @@ function analyzeChartismMode(candles, pivots, volInfo) {
       recentHighs[0].volume > 0 && recentHighs[1].volume > 0 && recentHighs[1].volume < recentHighs[0].volume;
 
     if (hDiffPct <= 0.015 && lastPrice < recentHighs[1].price * 0.98) {
-      patternNote = ` Figura detectada: posible Doble Techo en $${recentHighs[1].price.toFixed(2)}${lowerVol2ndPeak ? ' (segundo máximo con menor volumen)' : ''}.`;
+      const neckline = recentLows[recentLows.length - 1].price;
+      const measuredTarget = Math.max(0.01, neckline - (recentHighs[1].price - neckline));
+      patternNote = ` Figura detectada: posible Doble Techo en $${recentHighs[1].price.toFixed(2)}${lowerVol2ndPeak ? ' (segundo máximo con menor volumen)' : ''} (objetivo medido ~$${measuredTarget.toFixed(2)}).`;
     } else if (lDiffPct <= 0.015 && lastPrice > recentLows[1].price * 1.02) {
-      patternNote = ` Figura detectada: posible Doble Piso en $${recentLows[1].price.toFixed(2)}.`;
-    } else if (recentHighs[1].price < recentHighs[0].price && recentLows[1].price > recentLows[0].price) {
-      patternNote = ' Figura detectada: Triángulo Simétrico de compresión (máximos decrecientes y mínimos crecientes).';
-    } else if (hDiffPct <= 0.015 && recentLows[1].price > recentLows[0].price) {
-      patternNote = ` Figura detectada: Triángulo Ascendente con techo horizontal en $${recentHighs[1].price.toFixed(2)}.`;
-    } else if (lDiffPct <= 0.015 && recentHighs[1].price < recentHighs[0].price) {
-      patternNote = ` Figura detectada: Triángulo Descendente con base horizontal en $${recentLows[1].price.toFixed(2)}.`;
+      const neckline = recentHighs[recentHighs.length - 1].price;
+      const measuredTarget = neckline + (neckline - recentLows[1].price);
+      patternNote = ` Figura detectada: posible Doble Piso en $${recentLows[1].price.toFixed(2)} (objetivo medido ~$${measuredTarget.toFixed(2)}).`;
+    } else if (last3Highs.length === 3 && last3Lows.length === 3) {
+      const triHeight = Math.max(0, last3Highs[0].price - last3Lows[0].price);
+      const highsFalling = last3Highs[2].price < last3Highs[1].price && last3Highs[1].price < last3Highs[0].price;
+      const lowsRising = last3Lows[2].price > last3Lows[1].price && last3Lows[1].price > last3Lows[0].price;
+      const flatTop3 = Math.abs(last3Highs[2].price - last3Highs[0].price) / last3Highs[0].price <= 0.02;
+      const flatBot3 = Math.abs(last3Lows[2].price - last3Lows[0].price) / last3Lows[0].price <= 0.02;
+      if (highsFalling && lowsRising) {
+        patternNote = ` Figura detectada: Triángulo Simétrico de compresión (3 pivotes convergentes; mov. medido ±$${triHeight.toFixed(2)}).`;
+      } else if (flatTop3 && lowsRising) {
+        const tgt = last3Highs[2].price + triHeight;
+        patternNote = ` Figura detectada: Triángulo Ascendente con techo horizontal en $${last3Highs[2].price.toFixed(2)} (objetivo medido ~$${tgt.toFixed(2)}).`;
+      } else if (flatBot3 && highsFalling) {
+        const tgt = Math.max(0.01, last3Lows[2].price - triHeight);
+        patternNote = ` Figura detectada: Triángulo Descendente con base horizontal en $${last3Lows[2].price.toFixed(2)} (objetivo medido ~$${tgt.toFixed(2)}).`;
+      }
     }
   }
 
@@ -745,6 +766,7 @@ function analyzeMomentumMode(candles, pivots, volInfo) {
 
   const divNotes = [];
   let hasBearDiv = false;
+  let hasBullDiv = false;
   if (highs.length === 2) {
     const r1 = rsiMap.get(highs[0].time);
     const r2 = rsiMap.get(highs[1].time);
@@ -758,6 +780,7 @@ function analyzeMomentumMode(candles, pivots, volInfo) {
     const r1 = rsiMap.get(lows[0].time);
     const r2 = rsiMap.get(lows[1].time);
     if (r1 !== undefined && r2 !== undefined && r1 <= 40 && lows[1].price < lows[0].price && r2 > r1 + 2) {
+      hasBullDiv = true;
       const obvConfirms = volInfo.obvSlopeUp;
       divNotes.push(`DIVERGENCIA ALCISTA detectada: precio marcó mínimo menor ($${lows[1].price.toFixed(2)} vs $${lows[0].price.toFixed(2)}) con RSI creciente (${r2.toFixed(1)} vs ${r1.toFixed(1)})${obvConfirms ? ' y OBV confirmando acumulación.' : ' (pendiente de confirmación de volumen).'}`);
     }
@@ -765,6 +788,32 @@ function analyzeMomentumMode(candles, pivots, volInfo) {
   const divergenceText = divNotes.length
     ? divNotes.join(' ')
     : 'Sin divergencias válidas en zonas extremas de RSI.';
+
+  // Evaluar cruce real de MACD (12/26/9) en las últimas 5 velas
+  let macdCross = 'none';
+  const sigMap = new Map(macd.signalLine.map((s) => [s.time, s.value]));
+  const alignedMacd = macd.macdLine
+    .filter((m) => sigMap.has(m.time))
+    .map((m) => ({ value: m.value, signal: sigMap.get(m.time) }));
+  if (alignedMacd.length >= 2) {
+    const recentMacd = alignedMacd.slice(-6);
+    for (let i = 1; i < recentMacd.length; i += 1) {
+      const prev = recentMacd[i - 1];
+      const curr = recentMacd[i];
+      if (prev.value <= prev.signal && curr.value > curr.signal) macdCross = 'bullish';
+      else if (prev.value >= prev.signal && curr.value < curr.signal) macdCross = 'bearish';
+    }
+  }
+  const macdNote =
+    macdCross === 'bullish'
+      ? ' Cruce alcista reciente en MACD sobre su línea de señal.'
+      : macdCross === 'bearish'
+      ? ' Cruce bajista reciente en MACD bajo su línea de señal.'
+      : lastMacd !== null && lastSig !== null
+      ? lastMacd > lastSig
+        ? ' MACD por encima de su señal (sin cruce reciente).'
+        : ' MACD por debajo de su señal (sin cruce reciente).'
+      : '';
 
   let squeezeNote = '';
   if (bb.upper.length >= 20) {
@@ -780,10 +829,18 @@ function analyzeMomentumMode(candles, pivots, volInfo) {
     }
   }
 
-  const isBearBias = hasBearDiv && divNotes.length === 1;
+  let momentumBias = 'neutral';
+  if (hasBearDiv && !hasBullDiv) momentumBias = 'bearish';
+  else if (hasBullDiv && !hasBearDiv) momentumBias = 'bullish';
+  else if (divNotes.length === 0) {
+    if (macdCross === 'bullish' && (lastRsi === null || lastRsi < 70)) momentumBias = 'bullish';
+    else if (macdCross === 'bearish' && (lastRsi === null || lastRsi > 30)) momentumBias = 'bearish';
+  }
+
+  const isBearBias = momentumBias === 'bearish';
   let stopPrice = null;
   let targetPrice = null;
-  if (lastAtr) {
+  if (lastAtr && momentumBias !== 'neutral') {
     const rawStop = isBearBias ? lastPrice + 2 * lastAtr : Math.max(0.01, lastPrice - 2 * lastAtr);
     stopPrice = Number(rawStop.toFixed(2));
     const riskDist = Math.abs(lastPrice - stopPrice);
@@ -794,13 +851,13 @@ function analyzeMomentumMode(candles, pivots, volInfo) {
   }
 
   const atrNote = stopPrice
-    ? `Stop técnico ${isBearBias ? 'bajista (+2x ATR)' : 'sugerido (-2x ATR)'} en $${stopPrice} y Objetivo en $${targetPrice} (${isBearBias ? '-3x' : '+3x'} ATR, ratio riesgo/beneficio 1:1.5).`
-    : '';
+    ? `Stop técnico ${isBearBias ? 'bajista (+2x ATR)' : 'alcista (-2x ATR)'} en $${stopPrice} y Objetivo en $${targetPrice} (${isBearBias ? '-3x' : '+3x'} ATR, ratio riesgo/beneficio 1:1.5).`
+    : 'Sesgo neutral: sin divergencia válida ni cruce direccional reciente en MACD (no se traza stop/objetivo direccional).';
 
   return {
     mode: 'momentum',
     title: 'Momentum, Divergencias y Volatilidad (ATR)',
-    verdict: `${divergenceText}${squeezeNote}`,
+    verdict: `${divergenceText}${macdNote}${squeezeNote}`,
     overlays: [],
     priceLines: [
       ...(stopPrice

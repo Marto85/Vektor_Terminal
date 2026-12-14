@@ -65,10 +65,16 @@ def _evaluate_dcf_price(params: dict[str, Any], include_details: bool = False) -
     ebit_m0 = _num(params, "ebit_margin_pct", 15.0) / 100.0
     target_m = _num(params, "target_ebit_margin_pct", ebit_m0 * 100.0) / 100.0
     tax_r = min(max(_num(params, "tax_rate_pct", 21.0) / 100.0, 0.05), 0.55)
+    target_tax_raw = params.get("target_tax_rate_pct")
+    target_tax_r = (
+        min(max(float(target_tax_raw) / 100.0, 0.05), 0.55)
+        if target_tax_raw is not None
+        else tax_r
+    )
     da_p = max(_num(params, "da_sales_pct", 4.0) / 100.0, 0.0)
     capex1 = max(_num(params, "capex_stage1_pct", 10.0) / 100.0, 0.0)
     capex_t = max(_num(params, "capex_terminal_pct", capex1 * 100.0) / 100.0, 0.0)
-    nwc_pct = max(_num(params, "nwc_pct_of_delta_rev", 0.05), 0.0)
+    nwc_pct = min(max(_num(params, "nwc_pct_of_delta_rev", 0.05), 0.0), 0.30)
     nwc_extra_mm = _num(params, "nwc_extra_mm", 0.0)
     sbc_ded_mm = _num(params, "sbc_deduction_mm", 0.0)
     non_rec_adj_mm = _num(params, "non_recurring_adj_mm", 0.0)
@@ -117,7 +123,13 @@ def _evaluate_dcf_price(params: dict[str, Any], include_details: bool = False) -
         delta_nwc = max(rv - prev_rv, 0.0) * nwc_pct
         m_yr = min(max(ebit_m0 + margin_step * min(yr, margin_horizon), -0.25), 0.65)
         last_margin = m_yr
-        fcf_y = rv * (m_yr * (1.0 - tax_r) + da_p - cx_yr) - delta_nwc - sbc_ded_mm + extra_adj_mm
+        if horizon == 10 and yr > 5:
+            tax_yr = tax_r + ((target_tax_r - tax_r) * (yr - 5)) / 5.0
+        elif horizon == 5 and yr > 3:
+            tax_yr = tax_r + ((target_tax_r - tax_r) * (yr - 3)) / 2.0
+        else:
+            tax_yr = tax_r
+        fcf_y = rv * (m_yr * (1.0 - tax_yr) + da_p - cx_yr) - delta_nwc - sbc_ded_mm + extra_adj_mm
         if yr == 1:
             fcf_y += nwc_extra_mm + non_rec_adj_mm
             fcf_y1 = fcf_y
@@ -141,9 +153,9 @@ def _evaluate_dcf_price(params: dict[str, Any], include_details: bool = False) -
     capex_term_eff = max(capex_t, da_p)
     rv_next = rv * (1.0 + g_term)
     delta_nwc_term = max(rv_next - rv, 0.0) * nwc_pct
-    fcf_next = rv_next * (last_margin * (1.0 - tax_r) + da_p - capex_term_eff) - delta_nwc_term - sbc_ded_mm + extra_adj_mm
+    fcf_next = rv_next * (last_margin * (1.0 - target_tax_r) + da_p - capex_term_eff) - delta_nwc_term - sbc_ded_mm + extra_adj_mm
     tv_gordon = max(fcf_next / (wacc - g_term), 0.0)
-    fcf_last_norm = rv * (last_margin * (1.0 - tax_r) + da_p - capex_term_eff) - sbc_ded_mm + extra_adj_mm
+    fcf_last_norm = rv * (last_margin * (1.0 - target_tax_r) + da_p - capex_term_eff) - sbc_ded_mm + extra_adj_mm
     tv_mult = max(fcf_last_norm * exit_mult, 0.0)
 
     total_bridge = net_debt + net_claims
