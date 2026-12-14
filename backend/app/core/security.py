@@ -93,12 +93,12 @@ def _extract_request_token(
     request: Optional[Request],
     credentials: Optional[HTTPAuthorizationCredentials],
 ) -> Optional[str]:
+    if credentials and credentials.scheme.lower() == "bearer":
+        return credentials.credentials
     if request is not None:
         cookie_tok = request.cookies.get(AUTH_COOKIE_NAME)
         if cookie_tok:
             return cookie_tok
-    if credentials and credentials.scheme.lower() == "bearer":
-        return credentials.credentials
     return None
 
 
