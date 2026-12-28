@@ -78,7 +78,7 @@ def read_root():
     return {"status": "online", "message": "API de Terminal Financiera operando."}
 
 
-@app.get("/ping")
+@app.api_route("/ping", methods=["GET", "HEAD"])
 def ping():
     """Endpoint ultraliviano para keep-alive de Render sin despertar ni consultar Neon."""
     return {"status": "ok"}
