@@ -189,7 +189,14 @@ def normalize_historical_shares(
     """
     if shares_raw <= 0:
         return current_shares_mm
-    shares = float(shares_raw) * float(split_factor or 1.0)
+    sf = float(split_factor or 1.0)
+    raw = float(shares_raw)
+    if sf > 1.0 and current_shares_mm > 0 and not is_foreign_adr:
+        # Los 10-K recientes en SEC EDGAR suelen reexpresar años previos ya ajustados por split;
+        # evitar multiplicar dos veces si raw ya está en la escala de current_shares_mm.
+        if raw * sf > current_shares_mm * 2.2 and raw <= current_shares_mm * 2.2:
+            sf = 1.0
+    shares = raw * sf
     if current_shares_mm > 0:
         if is_foreign_adr and shares > (current_shares_mm * 2.5):
             adr_ratio = round(shares / current_shares_mm)
@@ -854,7 +861,11 @@ def extract_quarterly_metrics(raw_facts: dict) -> list:
                 if ("Coste de los bienes vendidos", p) in present_cells and ("Beneficio Bruto", p) in present_cells:
                     present_cells.add(("Ingresos Totales", p))
         if get_val("Beneficio Bruto", p) == 0.0:
-            set_val("Beneficio Bruto", p, get_val("Ingresos Totales", p) - get_val("Coste de los bienes vendidos", p))
+            rev_p = get_val("Ingresos Totales", p)
+            cogs_p = get_val("Coste de los bienes vendidos", p)
+            set_val("Beneficio Bruto", p, rev_p - cogs_p)
+            if ("Ingresos Totales", p) in present_cells and ("Coste de los bienes vendidos", p) in present_cells:
+                present_cells.add(("Beneficio Bruto", p))
         if get_val("Gastos Operativos Totales", p) == 0.0:
             bruto_p = get_val("Beneficio Bruto", p)
             op_p = get_val("Beneficio Operativo", p)

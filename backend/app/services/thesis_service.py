@@ -343,6 +343,13 @@ def _translate_label_es(raw_text: str | None) -> str:
     translated = cleaned
     replacements = [
         (r"^Country Of\s+", ""),
+        (r"\bChina Including Hong Kong\b", "China (incl. Hong Kong)"),
+        (r"\bCompute And Networking\b", "Cómputo y Redes"),
+        (r"\bGraphics\b", "Gráficos"),
+        (r"\bConglomerates\b", "Conglomerados"),
+        (r"\bRevenue\s*-\s*local market\b", "Ingresos — Mercado local"),
+        (r"\bRevenue\s*-\s*foreign market\b", "Ingresos — Mercado externo"),
+        (r"\bMercado\s+Mercado\b", "Mercado"),
         (r"\bUnited States\b", "Estados Unidos"),
         (r"\bOther Asia Pacific\b", "Resto de Asia-Pacífico"),
         (r"\bAsia Pacific\b", "Asia-Pacífico"),
@@ -798,64 +805,57 @@ def _compute_dcf_summary(val_report: dict[str, Any]) -> dict[str, Any]:
 
     if profile_type == "financial":
         bvps = float(f_inp.get("bvps") or 0.0)
+        tbvps = float(f_inp.get("tbvps") or bvps)
         roe = float(f_inp.get("roe_pct") or 12.0) / 100.0
         ke = float(f_inp.get("cost_of_equity_pct") or 9.5) / 100.0
         payout = float(f_inp.get("payout_ratio_pct") or 35.0) / 100.0
-        g1 = min(max(roe * (1.0 - payout), 0.01), 0.14)
+        exit_ptbv = float(f_inp.get("exit_ptbv_default") or 1.8)
+        g1 = min(max(roe * (1.0 - payout), 0.01), 0.22)
         g_term = min(g1, 0.045)
+        horizon = 10 if g1 >= 0.10 else 5
         if bvps > 0 and ke > g_term:
             bv = bvps
             pv_exc = 0.0
-            for yr in range(1, 6):
-                pv_exc += (bv * (roe - ke)) / ((1.0 + ke) ** yr)
-                bv *= 1.0 + g1
+            pv_divs = 0.0
             term_roe = ke + (roe - ke) * 0.5
-            tv = (bv * (term_roe - ke)) / (ke - g_term)
-            fair_mid = round(bvps + pv_exc + tv / ((1.0 + ke) ** 5), 2)
-            fair_low = round(fair_mid * 0.88, 2)
-            fair_high = round(fair_mid * 1.12, 2)
+            for yr in range(1, horizon + 1):
+                g_yr = g1 if yr <= 5 else g1 + ((g_term - g1) * (yr - 5)) / 5.0
+                roe_yr = roe if yr <= 5 else roe + ((term_roe - roe) * (yr - 5)) / 5.0
+                eps_yr = bv * roe_yr
+                div_yr = eps_yr * payout
+                pv_exc += (eps_yr - bv * ke) / ((1.0 + ke) ** yr)
+                pv_divs += div_yr / ((1.0 + ke) ** yr)
+                bv *= 1.0 + g_yr
+            tv_exc = (bv * (term_roe - ke)) / (ke - g_term)
+            p_excess = bvps + pv_exc + tv_exc / ((1.0 + ke) ** horizon)
+            tbv_ratio = (tbvps / bvps) if bvps > 0 else 1.0
+            p_ptbv = pv_divs + (bv * tbv_ratio * exit_ptbv) / ((1.0 + ke) ** horizon)
+            fair_low = round(min(p_excess, p_ptbv), 2)
+            fair_high = round(max(p_excess, p_ptbv), 2)
+            fair_mid = round((p_excess + p_ptbv) / 2.0, 2)
         else:
             fair_low = fair_mid = fair_high = cur_price
         model_used = "Retorno Excedente (ROE vs. Costo del Capital)"
     else:
-        rev0 = float(inp.get("revenue_base_mm") or 0.0)
-        shares = float(inp.get("shares_mm") or 0.0)
-        net_debt = float(inp.get("net_debt_mm") or 0.0)
-        ebit_m = float(inp.get("ebit_margin_pct") or 15.0) / 100.0
-        tax_r = float(inp.get("tax_rate_pct") or 21.0) / 100.0
-        da_p = float(inp.get("da_sales_pct") or 8.0) / 100.0
-        capex1 = float(inp.get("capex_expansion_pct") or 12.0) / 100.0
-        capex_t = float(inp.get("capex_maintenance_pct") or 8.0) / 100.0
-        g = float(inp.get("recommended_rev_growth_pct") or 8.0) / 100.0
-        wacc = float(inp.get("suggested_wacc_pct") or 9.0) / 100.0
-        exit_m = float(inp.get("exit_multiple_default") or 18.0)
-        g_term = 0.03
-
-        if rev0 > 0 and shares > 0 and wacc > g_term:
-            rv = rev0
-            pv1 = 0.0
-            for yr in range(1, 6):
-                rv *= 1.0 + g
-                fcf_y = rv * (ebit_m * (1.0 - tax_r) + da_p - capex1)
-                pv1 += fcf_y / ((1.0 + wacc) ** yr)
-            fcf6 = rv * (1.0 + g_term) * (ebit_m * (1.0 - tax_r) + da_p - capex_t)
-            p_gordon = (pv1 + (fcf6 / (wacc - g_term)) / ((1.0 + wacc) ** 5) - net_debt) / shares
-            fcf5_norm = rv * (ebit_m * (1.0 - tax_r) + da_p - capex_t)
-            p_mult = (pv1 + (fcf5_norm * exit_m) / ((1.0 + wacc) ** 5) - net_debt) / shares
-
+        dcf_eng = val_report.get("dcf_engine") or {}
+        norm_eng = dcf_eng.get("normalized") or dcf_eng.get("reported") or {}
+        if dcf_eng.get("applicable") and norm_eng.get("intrinsic_price") is not None:
+            fair_mid = round(float(norm_eng["intrinsic_price"]), 2)
+            p_gordon = float(norm_eng.get("price_gordon") if norm_eng.get("price_gordon") is not None else fair_mid)
+            p_mult = float(norm_eng.get("price_mult") if norm_eng.get("price_mult") is not None else fair_mid)
             fair_low = round(min(p_gordon, p_mult), 2)
             fair_high = round(max(p_gordon, p_mult), 2)
-            fair_mid = round((p_gordon + p_mult) / 2.0, 2)
         else:
-            fair_low = fair_mid = fair_high = cur_price
+            fair_low = fair_mid = fair_high = 0.0
         model_used = "DCF 2 Etapas (Perpetuidad Gordon + Múltiplo de Salida)"
 
-    upside_pct = round(((fair_mid - cur_price) / cur_price) * 100.0, 1) if cur_price > 0 else 0.0
+    clamped_mid = max(fair_mid, 0.0)
+    upside_pct = round(((clamped_mid - cur_price) / cur_price) * 100.0, 1) if cur_price > 0 else 0.0
     return {
         "model_used": model_used,
         "current_price": round(cur_price, 2),
         "intrinsic_low": max(fair_low, 0.0),
-        "intrinsic_mid": max(fair_mid, 0.0),
+        "intrinsic_mid": clamped_mid,
         "intrinsic_high": max(fair_high, 0.0),
         "consensus_target": round(float(target_ws), 2) if target_ws else None,
         "upside_mid_pct": upside_pct,
@@ -1036,10 +1036,11 @@ def build_investment_thesis_onepager(ticker_symbol: str, db: Session) -> dict[st
         if eq_last > 0:
             roe_latest = round((ni_last / eq_last) * 100.0, 1)
 
+        is_financial_sec = (val_report.get("sector_routing") or {}).get("profile") == "financial"
         eff_tax = min(max((tax_last / ebt_last), 0.0), 0.40) if ebt_last > 0 else 0.21
         nopat = ebit_last * (1.0 - eff_tax)
         invested_cap = eq_last + st_debt + lt_debt - cash_last
-        if invested_cap > 0 and ebit_last > 0:
+        if not is_financial_sec and invested_cap > 0 and ebit_last > 0:
             roic_latest = round((nopat / invested_cap) * 100.0, 1)
 
     latest_rev = financial_trend[-1]["revenue_mm"] if financial_trend else 0.0

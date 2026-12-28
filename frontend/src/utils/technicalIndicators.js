@@ -302,7 +302,7 @@ export function buildTechnicalExplanation({
     const v = computed.sma20[computed.sma20.length - 1].value;
     items.push({
       name: 'SMA 20 (Tendencia Corto Plazo)',
-      detail: `Cotización ${last.close >= v ? 'por encima' : 'por debajo'} de la media de 20 períodos (${fmtVal(v)}), actuando como ${last.close >= v ? 'soporte dinámico' : 'resistencia dinámica'} inmediata.`,
+      detail: `Cotización ${last.close >= v ? 'por encima' : 'por debajo'} de la media de 20 períodos (${fmtVal(v)}), actuando como ${last.close >= v ? 'soporte dinámico inmediato' : 'resistencia dinámica inmediata'}.`,
     });
   }
 

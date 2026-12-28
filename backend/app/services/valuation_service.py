@@ -343,6 +343,9 @@ def _analyze_trajectory_and_margins(
     estimates_data: dict[str, Any],
     fallback_ebit_margin_pct: float = 15.0,
     fx_rate: float = 1.0,
+    yf_fx_rate: float = 1.0,
+    rev_base_mm: float = 0.0,
+    current_price: float = 0.0,
 ) -> dict[str, Any]:
     rev_est = estimates_data.get("revenue_estimate", {})
     eps_est = estimates_data.get("earnings_estimate", {})
@@ -429,16 +432,16 @@ def _analyze_trajectory_and_margins(
         if spread_eps_rev >= 2.5:
             leverage_signal = "expanding"
             leverage_label = (
-                f"Expansión esperada de márgenes: el consenso proyecta BPA +{eps_1y_pct:.1f}% "
-                f"vs. Ventas +{rev_1y_pct:.1f}% (apalancamiento operativo positivo)."
+                f"Expansión esperada de márgenes: el consenso proyecta BPA {eps_1y_pct:+.1f}% "
+                f"vs. Ventas {rev_1y_pct:+.1f}% (apalancamiento operativo positivo)."
             )
             # Escala proporcional al apalancamiento operativo esperado (0.30 pp/año base hasta 2.50 pp/año)
             margin_step_pct_yr = round(min(max(0.30 + (spread_eps_rev - 2.5) * 0.08, 0.30), 2.50), 2)
         elif spread_eps_rev <= -2.5:
             leverage_signal = "compressing"
             leverage_label = (
-                f"Compresión esperada de márgenes: el consenso proyecta BPA +{eps_1y_pct:.1f}% "
-                f"vs. Ventas +{rev_1y_pct:.1f}% (presión por costos, CapEx o depreciación)."
+                f"Compresión esperada de márgenes: el consenso proyecta BPA {eps_1y_pct:+.1f}% "
+                f"vs. Ventas {rev_1y_pct:+.1f}% (presión por costos, CapEx o depreciación)."
             )
             margin_step_pct_yr = -0.30
 
@@ -451,6 +454,45 @@ def _analyze_trajectory_and_margins(
         "0y": "Año Fiscal Actual (0Y)",
         "+1y": "Próximo Año Fiscal (+1Y)",
     }
+    # Yahoo revenue_estimate / earnings_estimate en ADRs (ej. PAM en ARS vs SEC en USD)
+    # puede venir en financialCurrency mientras sec_fx_rate=1.0. Detectamos la escala correcta.
+    rev_fx = 1.0
+    if yf_fx_rate > 0 and yf_fx_rate != 1.0 and rev_base_mm > 0:
+        sample_rev_raw = None
+        for rk in ("0y", "+1y"):
+            cand = rev_est.get(rk, {}).get("avg")
+            if cand is not None and float(cand) > 0:
+                sample_rev_raw = float(cand) / 1_000_000.0
+                break
+        if sample_rev_raw is not None and sample_rev_raw > 0:
+            ratio_raw = abs(math.log10(sample_rev_raw / rev_base_mm))
+            ratio_yf = abs(math.log10((sample_rev_raw * yf_fx_rate) / rev_base_mm))
+            if ratio_yf < ratio_raw:
+                rev_fx = yf_fx_rate
+    elif fx_rate > 0 and fx_rate != 1.0 and rev_base_mm > 0:
+        sample_rev_raw = None
+        for rk in ("0y", "+1y"):
+            cand = rev_est.get(rk, {}).get("avg")
+            if cand is not None and float(cand) > 0:
+                sample_rev_raw = float(cand) / 1_000_000.0
+                break
+        if sample_rev_raw is not None and sample_rev_raw > 0:
+            ratio_raw = abs(math.log10(sample_rev_raw / rev_base_mm))
+            ratio_sec = abs(math.log10((sample_rev_raw * fx_rate) / rev_base_mm))
+            if ratio_sec < ratio_raw:
+                rev_fx = fx_rate
+
+    eps_fx = 1.0
+    if yf_fx_rate > 0 and yf_fx_rate != 1.0 and current_price > 0:
+        sample_eps_raw = None
+        for ek in ("0y", "+1y"):
+            cand = eps_est.get(ek, {}).get("avg")
+            if cand is not None and abs(float(cand)) > 0:
+                sample_eps_raw = abs(float(cand))
+                break
+        if sample_eps_raw is not None and sample_eps_raw > current_price * 2.0 and (sample_eps_raw * yf_fx_rate) <= current_price * 0.5:
+            eps_fx = yf_fx_rate
+
     consensus_rows: list[dict[str, Any]] = []
     for p_key, p_label in period_labels.items():
         r_row = rev_est.get(p_key, {})
@@ -465,14 +507,14 @@ def _analyze_trajectory_and_margins(
             consensus_rows.append({
                 "period_key": p_key,
                 "period_label": p_label,
-                "rev_avg_mm": round((float(rev_avg_raw) * fx_rate) / 1_000_000.0, 2) if rev_avg_raw is not None else None,
-                "rev_low_mm": round((float(rev_low_raw) * fx_rate) / 1_000_000.0, 2) if rev_low_raw is not None else None,
-                "rev_high_mm": round((float(rev_high_raw) * fx_rate) / 1_000_000.0, 2) if rev_high_raw is not None else None,
+                "rev_avg_mm": round((float(rev_avg_raw) * rev_fx) / 1_000_000.0, 2) if rev_avg_raw is not None else None,
+                "rev_low_mm": round((float(rev_low_raw) * rev_fx) / 1_000_000.0, 2) if rev_low_raw is not None else None,
+                "rev_high_mm": round((float(rev_high_raw) * rev_fx) / 1_000_000.0, 2) if rev_high_raw is not None else None,
                 "rev_growth_pct": round(float(rev_g_raw) * 100.0, 2) if rev_g_raw is not None else None,
                 "rev_analysts": r_row.get("numberOfAnalysts"),
-                "eps_avg": round(float(e_row["avg"]) * fx_rate, 2) if e_row.get("avg") is not None else None,
-                "eps_low": round(float(e_row["low"]) * fx_rate, 2) if e_row.get("low") is not None else None,
-                "eps_high": round(float(e_row["high"]) * fx_rate, 2) if e_row.get("high") is not None else None,
+                "eps_avg": round(float(e_row["avg"]) * eps_fx, 2) if e_row.get("avg") is not None else None,
+                "eps_low": round(float(e_row["low"]) * eps_fx, 2) if e_row.get("low") is not None else None,
+                "eps_high": round(float(e_row["high"]) * eps_fx, 2) if e_row.get("high") is not None else None,
                 "eps_growth_pct": round(float(eps_g_raw) * 100.0, 2) if eps_g_raw is not None else None,
                 "eps_analysts": e_row.get("numberOfAnalysts"),
             })
@@ -1535,6 +1577,9 @@ def build_valuation_report(ticker_symbol: str, db: Session) -> dict[str, Any]:
         estimates_data=estimates_data,
         fallback_ebit_margin_pct=fallback_ebit_margin_pct,
         fx_rate=sec_fx_rate,
+        yf_fx_rate=yf_fx_rate,
+        rev_base_mm=rev_base,
+        current_price=current_price,
     )
 
     if is_financial:

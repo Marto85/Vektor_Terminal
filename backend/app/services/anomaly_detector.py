@@ -817,15 +817,17 @@ def detect_anomalies(
 
         # R8 FINANCIACION_CICLO
         ebitda_curr = effective_op + da_curr
-        total_debt_curr = abs(get_m("Deuda Total", latest_y))
-        cash_curr = abs(get_m("Efectivo y Equivalentes", latest_y))
+        total_debt_curr = abs(get_m("Deuda a corto plazo", latest_y)) + abs(get_m("Deuda a largo plazo", latest_y))
+        cash_curr = abs(get_m("Efectivo y equivalentes", latest_y)) + abs(get_m("Inversiones a corto plazo", latest_y))
         net_debt_curr = total_debt_curr - cash_curr
         nd_ebitda_curr = (net_debt_curr / ebitda_curr) if ebitda_curr > 0 else None
         int_cov = (effective_op / int_exp_curr) if int_exp_curr > 0 else None
         nd_ebitda_prev = None
         if prev_y:
             ebitda_prev = get_m("Beneficio Operativo", prev_y) + abs(get_m("Depreciación y Amortización", prev_y))
-            nd_prev = abs(get_m("Deuda Total", prev_y)) - abs(get_m("Efectivo y Equivalentes", prev_y))
+            debt_prev = abs(get_m("Deuda a corto plazo", prev_y)) + abs(get_m("Deuda a largo plazo", prev_y))
+            cash_prev = abs(get_m("Efectivo y equivalentes", prev_y)) + abs(get_m("Inversiones a corto plazo", prev_y))
+            nd_prev = debt_prev - cash_prev
             if ebitda_prev > 0:
                 nd_ebitda_prev = nd_prev / ebitda_prev
         if (nd_ebitda_curr is not None and nd_ebitda_prev is not None and (nd_ebitda_curr - nd_ebitda_prev) >= 1.0) or (int_cov is not None and int_cov < 3.0):
@@ -850,7 +852,7 @@ def detect_anomalies(
             )
 
         # R9 INORGANICO
-        tot_assets_curr = abs(get_m("Activos Totales", latest_y))
+        tot_assets_curr = abs(get_m("Total activo", latest_y))
         goodwill_curr = abs(get_m("Fondo de Comercio (Goodwill)", latest_y))
         goodwill_prev = abs(get_m("Fondo de Comercio (Goodwill)", prev_y)) if prev_y else 0.0
         goodwill_jump = max(goodwill_curr - goodwill_prev, 0.0)
