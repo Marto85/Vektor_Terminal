@@ -1,16 +1,18 @@
-name: Keepalive Health Ping
+name: Keepalive Morning Wake-Up
 
 on:
   schedule:
-    # Cada 15 minutos en horario de mercado NYSE (13:00-21:00 UTC, Lun-Vie)
-    - cron: "*/15 13-21 * * 1-5"
+    # Despertar matutino único a las 06:50 hora Argentina (09:50 UTC), todos los días.
+    # Tiene 120s de timeout para absorber el cold start (~70s) de Render Free antes de que
+    # cron-job.org (límite 30s) empiece los pings cada 10 minutos a las 07:00 AR.
+    - cron: "50 9 * * *"
   workflow_dispatch:
 
 jobs:
-  ping-health:
+  wake-render:
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
-      - name: Ping Render /ping endpoint
+      - name: Wake Render /ping endpoint (up to 120s)
         run: |
-          curl -fsS --max-time 30 https://vektor-terminal.onrender.com/ping || echo "Warming up..."
+          curl -fsS --max-time 120 --retry 1 --retry-delay 5 https://vektor-terminal.onrender.com/ping || echo "Wake-up request sent."
