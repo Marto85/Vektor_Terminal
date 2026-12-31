@@ -1,11 +1,8 @@
-name: Keepalive Morning Wake-Up
+name: Keepalive Manual Ping
 
 on:
-  schedule:
-    # Despertar matutino único a las 06:50 hora Argentina (09:50 UTC), todos los días.
-    # Tiene 120s de timeout para absorber el cold start (~70s) de Render Free antes de que
-    # cron-job.org (límite 30s) empiece los pings cada 10 minutos a las 07:00 AR.
-    - cron: "50 9 * * *"
+  # El keep-alive 24/7 ahora lo gestiona UptimeRobot cada 5m contra /ping.
+  # Se mantiene solo el disparo manual por si hace falta despertar Render desde GitHub.
   workflow_dispatch:
 
 jobs:
